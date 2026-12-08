@@ -39,6 +39,21 @@ def test_second_sign_in_reuses_the_same_user(claims):
     assert User.objects.count() == 1
 
 
+def test_unchanged_sign_in_does_not_write(claims, django_assert_max_num_queries):
+    """Per-request Bearer auth: a returning user with nothing changed costs one read."""
+    AccountService.sync_user(claims())
+    with django_assert_max_num_queries(1):
+        user = AccountService.sync_user(claims())
+    assert user.email == USER_EMAIL
+
+
+def test_changed_details_are_still_saved(claims):
+    AccountService.sync_user(claims())
+    user = AccountService.sync_user(claims(name="Juan D. Cruz"))
+    user.profile.refresh_from_db()
+    assert user.profile.display_name == "Juan D. Cruz"
+
+
 def test_unverified_email_is_refused(claims):
     with pytest.raises(EmailNotVerified):
         AccountService.sync_user(claims(verified=False))

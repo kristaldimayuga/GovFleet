@@ -302,7 +302,7 @@ Run with:
 
 ## 12. Known limitations and assumptions
 
-1. **Temporary authentication.** Django session login stands in for Firebase; no role (Admin/Scheduler/User) checks yet — any logged-in user can request. `403` is reserved for the RBAC phase.
+1. ~~**Temporary authentication.** Django session login stands in for Firebase; no role checks yet.~~ — resolved in Phase 2: Firebase Authentication with Admin/Scheduler/User roles. See [Phase-2-implementation-report.md](Phase-2-implementation-report.md).
 2. **Six months = 183 days**, a fixed duration rather than calendar months, to avoid an extra dependency.
 3. **No cancellation or editing** by the requester yet.
 4. **Vehicle management** is via the Django admin until a dedicated Admin UI exists.
@@ -316,7 +316,7 @@ Run with:
 
 | Phase | Work | Prerequisite |
 |---|---|---|
-| 2 | Firebase Authentication: middleware verifying Firebase JWTs via `firebase-admin`, mapping UIDs to local user records with Admin/Scheduler/User roles; 403 enforcement | Firebase project + service-account key |
+| 2 | ✅ Done — Firebase Authentication + RBAC ([report](Phase-2-implementation-report.md)) | Firebase project + service-account key |
 | 3 | Scheduler workflow: approve/reject, assign driver and vehicle | Phase 2 |
 | 4 | Celery + Django-Celery-Beat + Redis: automatic `Approved → Ongoing → Completed`, reminders, retries and failure logging | Redis installed |
 | 5 | jsPDF trip tickets and utilization reports with empty-dataset handling | Phases 3–4 |

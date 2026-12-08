@@ -101,6 +101,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup_db.ps1
 
 Matching the Admin email pattern is never enough on its own: the address must also be verified and approved.
 
+**Lost or expired password link:** run `create_admin` / `create_user` again for the same address. It keeps the account, its role and its bookings, and prints a new one-time link.
+
+**Disabling an account:** in *Admin → Users*, select the accounts and choose *Disable selected accounts* (or *Enable…*) from the actions menu. This switches the account off in both GovFleet and Firebase, revokes its Firebase tokens, and ends its open sessions on their next request. The *Active* checkbox is read-only for this reason. Revoking an approval under *Approved admins* disables that Admin's account; to bring it back, approve the address again.
+
 ### 5. Run
 ```powershell
 .\.venv\Scripts\python.exe manage.py runserver

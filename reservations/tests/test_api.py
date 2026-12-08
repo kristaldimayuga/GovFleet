@@ -167,6 +167,26 @@ def test_calendar_events_staff_see_everyone_with_details(request, client_for, us
     assert event["extendedProps"]["requester"] == other_user.email
 
 
+def test_demoted_scheduler_loses_visibility_immediately(client_for, other_user, scheduler_user, vehicle, slot):
+    """The role is read on every request, so a demotion needs no new sign-in."""
+    from django.test import Client
+
+    from accounts.models import Role
+
+    client_for(other_user).post(CREATE_URL, payload(vehicle, *slot, purpose="Secret trip"), format="json")
+    browser = Client()
+    browser.force_login(scheduler_user)  # an ordinary signed-in session
+    assert len(browser.get(EVENTS_URL, window(slot)).json()) == 1
+
+    scheduler_user.profile.role = Role.USER
+    scheduler_user.profile.save()
+
+    response = browser.get(EVENTS_URL, window(slot))
+    assert response.status_code == 200
+    assert response.json() == []
+    assert "Secret" not in response.content.decode()
+
+
 def test_calendar_events_show_own_purpose(api_client, vehicle, slot):
     api_client.post(CREATE_URL, payload(vehicle, *slot, purpose="My trip"), format="json")
     params = {"start": (slot[0] - timedelta(days=1)).isoformat(), "end": (slot[1] + timedelta(days=1)).isoformat()}

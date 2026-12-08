@@ -31,7 +31,43 @@ class UserAdmin(BaseUserAdmin):
     ordering = ("email",)
     # Passwords live in Firebase; hide Django's password and permission fields.
     fieldsets = ((None, {"fields": ("email", "is_active", "last_login", "date_joined")}),)
-    readonly_fields = ("email", "last_login", "date_joined")
+    # "Active" changes only through the actions below, which keep GovFleet and
+    # Firebase in step (editing the flag alone would leave Firebase enabled).
+    readonly_fields = ("email", "is_active", "last_login", "date_joined")
+    actions = ["disable_accounts", "enable_accounts"]
+
+    @admin.action(description="Disable selected accounts (GovFleet and Firebase)")
+    def disable_accounts(self, request, queryset):
+        done = 0
+        for user in queryset:
+            if user.pk == request.user.pk:
+                messages.error(request, "You cannot disable your own account.")
+                continue
+            try:
+                AccountService.disable_account(user)
+            except AccountError as exc:
+                messages.warning(
+                    request,
+                    f"{user.email} is disabled in GovFleet, but Firebase could not be updated "
+                    f"({exc.message}) Run this action again to finish.",
+                )
+                continue
+            done += 1
+        if done:
+            messages.success(request, f"Disabled {done} account(s). Their sessions end on their next request.")
+
+    @admin.action(description="Enable selected accounts (GovFleet and Firebase)")
+    def enable_accounts(self, request, queryset):
+        done = 0
+        for user in queryset:
+            try:
+                AccountService.enable_account(user)
+            except AccountError as exc:
+                messages.error(request, f"{user.email} was not enabled: {exc.message}")
+                continue
+            done += 1
+        if done:
+            messages.success(request, f"Enabled {done} account(s).")
 
     def has_add_permission(self, request):
         # Accounts are created by signing in with Firebase, or by the

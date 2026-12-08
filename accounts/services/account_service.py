@@ -121,6 +121,34 @@ class AccountService:
         logger.info("Revoked admin %s", email)
 
     @staticmethod
+    def disable_account(user):
+        """Disable an account in GovFleet AND Firebase.
+
+        The local flag is switched first: Django drops sessions of inactive
+        users on their next request, so access ends immediately even if the
+        Firebase call then fails (AuthServiceUnavailable is re-raised so the
+        caller can report it; retrying is safe).
+        """
+        if user.is_active:
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+        firebase.set_account_disabled(user.email, True)
+        logger.info("Disabled account %s", user.email)
+
+    @staticmethod
+    def enable_account(user):
+        """Re-enable an account. Firebase first, so a failure leaves it disabled
+        everywhere rather than half-enabled. An Admin account whose approval was
+        revoked stays disabled: re-approve it under Approved admins instead."""
+        if is_admin_email(user.email) and not ApprovedAdmin.objects.filter(email=user.email).exists():
+            raise AdminNotApproved("Re-approve this admin under Approved admins to enable it.")
+        firebase.set_account_disabled(user.email, False)
+        if not user.is_active:
+            user.is_active = True
+            user.save(update_fields=["is_active"])
+        logger.info("Enabled account %s", user.email)
+
+    @staticmethod
     def sync_role_flags(user):
         """Keep Django's is_staff/is_superuser in line with the RBAC role
         (only Admins may use the Django admin)."""
@@ -132,8 +160,30 @@ class AccountService:
     # --- Internals -----------------------------------------------------------
 
     @staticmethod
-    def _upsert_local(uid, email, role, display_name=""):
+    def _is_current(profile, email, role, display_name):
+        """True if the stored account already matches what a sign-in would write,
+        so per-request Bearer authentication can skip the locked write."""
+        user = profile.user
+        expected_role = role or (profile.role if profile.role != Role.ADMIN else Role.USER)
+        is_admin = expected_role == Role.ADMIN
+        return (
+            profile.role == expected_role
+            and profile.agency == agency_of(email)
+            and (not display_name or profile.display_name == display_name[:150])
+            and user.username == email
+            and user.email == email
+            and user.is_staff == is_admin
+            and user.is_superuser == is_admin
+            and not user.has_usable_password()
+        )
+
+    @classmethod
+    def _upsert_local(cls, uid, email, role, display_name=""):
         """Create or update the shadow User + Profile. `role=None` keeps the current role."""
+        current = Profile.objects.select_related("user").filter(firebase_uid=uid).first()
+        if current is not None and cls._is_current(current, email, role, display_name):
+            return current.user  # read-only fast path: nothing changed
+
         User = get_user_model()
         with transaction.atomic():
             profile = (

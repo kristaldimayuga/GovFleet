@@ -37,8 +37,12 @@ def claims():
 
 @pytest.fixture
 def firebase_token(claims):
-    """Patch token verification: token string "good:<email>" -> verified claims
-    for that email; anything else -> the side effect passed in."""
+    """Patch accounts.firebase.verify_id_token for any token string.
+
+    firebase_token()                -> claims built from claim_kwargs (default: verified user)
+    firebase_token(SomeException()) -> verification raises that exception
+    firebase_token({...})           -> verification returns that exact claims dict
+    """
 
     def install(result=None, **claim_kwargs):
         def verify(token):

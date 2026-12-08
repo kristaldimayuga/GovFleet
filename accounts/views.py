@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render, resolve_url
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 from rest_framework import status
@@ -101,8 +101,19 @@ class MeView(APIView):
 
 
 def admin_login(request, extra_context=None):
-    """Replaces the Django admin's password form: sign in with Firebase instead."""
+    """Replaces the Django admin's password form: sign in with Firebase instead.
+
+    Django admin sends signed-out visitors to /admin/login/?next=<page>, so
+    the page to return to is that `next`, not this URL.
+    """
+    target = request.GET.get("next")
+    if not (target and url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    )):
+        target = reverse("admin:index")
     if request.user.is_authenticated:
-        # Signed in, but not an Admin.
-        raise PermissionDenied
-    return redirect(f"{reverse('login')}?next={request.get_full_path()}")
+        if request.user.is_active and request.user.is_staff:
+            return redirect(target)  # an Admin who just signed in
+        raise PermissionDenied  # signed in, but not an Admin
+    # Encode the target so its own query string (e.g. ?q=x&o=1) survives.
+    return redirect(f"{reverse('login')}?{urlencode({'next': target})}")

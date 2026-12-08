@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 from firebase_admin import auth
+from firebase_admin import exceptions as fb_exceptions
 
 from accounts import firebase
 from accounts.services.exceptions import AuthServiceUnavailable, InvalidToken
@@ -73,6 +74,38 @@ def test_ensure_verified_account_creates_missing_account(fake_app):
     kwargs = create.call_args.kwargs
     assert kwargs["email_verified"] is True
     assert len(kwargs["password"]) >= 32  # random, never shown
+
+
+def test_disabling_also_revokes_tokens(fake_app):
+    with mock.patch.object(auth, "get_user_by_email", return_value=mock.Mock(uid="u1")), mock.patch.object(
+        auth, "update_user"
+    ) as update, mock.patch.object(auth, "revoke_refresh_tokens") as revoke:
+        assert firebase.set_account_disabled("juandelacruz@dict.gov.ph", True) is True
+    update.assert_called_once_with("u1", disabled=True, app=fake_app.return_value)
+    revoke.assert_called_once_with("u1", app=fake_app.return_value)
+
+
+def test_enabling_does_not_revoke(fake_app):
+    with mock.patch.object(auth, "get_user_by_email", return_value=mock.Mock(uid="u1")), mock.patch.object(
+        auth, "update_user"
+    ) as update, mock.patch.object(auth, "revoke_refresh_tokens") as revoke:
+        firebase.set_account_disabled("juandelacruz@dict.gov.ph", False)
+    update.assert_called_once_with("u1", disabled=False, app=fake_app.return_value)
+    revoke.assert_not_called()
+
+
+def test_disabling_unknown_firebase_account_is_a_no_op(fake_app):
+    with mock.patch.object(auth, "get_user_by_email", side_effect=auth.UserNotFoundError("none")), mock.patch.object(
+        auth, "update_user"
+    ) as update:
+        assert firebase.set_account_disabled("juandelacruz@dict.gov.ph", True) is False
+    update.assert_not_called()
+
+
+def test_firebase_error_while_disabling_is_503(fake_app):
+    with mock.patch.object(auth, "get_user_by_email", side_effect=fb_exceptions.UnknownError("boom")):
+        with pytest.raises(AuthServiceUnavailable):
+            firebase.set_account_disabled("juandelacruz@dict.gov.ph", True)
 
 
 def test_ensure_verified_account_verifies_existing_account(fake_app):

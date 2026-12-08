@@ -186,6 +186,131 @@ def test_admin_site_anonymous_goes_to_firebase_login(client):
     assert response.redirect_chain[-1][0].startswith(reverse("login"))
 
 
+def test_admin_login_keeps_the_full_return_address(client):
+    """A page's own query string (?q=x&o=1) must survive the trip through sign-in."""
+    from urllib.parse import parse_qs, urlsplit
+
+    target = "/admin/auth/user/?q=juan&o=1"
+    response = client.get(target, follow=True)
+    location = response.redirect_chain[-1][0]
+    assert urlsplit(location).path == reverse("login")
+    assert parse_qs(urlsplit(location).query)["next"] == [target]
+    # The sign-in page passes it on unchanged.
+    assert response.context["next_url"] == target
+
+
+def test_admin_lands_on_the_page_they_asked_for_after_signing_in(client):
+    """Regression: /admin/login/?next=... used to answer 403 for a signed-in Admin."""
+    client.force_login(make(ADMIN_EMAIL, Role.ADMIN))
+    response = client.get("/admin/login/?next=/admin/auth/user/%3Fq%3Djuan")
+    assert response.status_code == 302
+    assert response["Location"] == "/admin/auth/user/?q=juan"
+
+
+def test_admin_login_ignores_offsite_next(client):
+    client.force_login(make(ADMIN_EMAIL, Role.ADMIN))
+    response = client.get("/admin/login/?next=https://evil.example/")
+    assert response["Location"] == reverse("admin:index")
+
+
+def test_deactivated_user_is_signed_out_on_next_request(client):
+    user = make(USER_EMAIL, Role.USER)
+    client.force_login(user)
+    calendar = reverse("reservations:calendar")
+    assert client.get(calendar).status_code == 200
+
+    user.is_active = False
+    user.save()
+
+    response = client.get(calendar)
+    assert response.status_code == 302
+    assert response["Location"].startswith(reverse("login"))
+    assert APIClient().get(ME_URL).status_code == 401
+
+
+# --- Admin: disable / enable accounts ------------------------------------------------------
+
+USERS_CHANGELIST = "admin:auth_user_changelist"
+
+
+def run_action(client, action, *users):
+    return client.post(
+        reverse(USERS_CHANGELIST),
+        {"action": action, "_selected_action": [u.pk for u in users]},
+        follow=True,
+    )
+
+
+@pytest.fixture
+def admin_client_logged_in(client):
+    client.force_login(make(ADMIN_EMAIL, Role.ADMIN))
+    return client
+
+
+def test_disable_action_disables_locally_and_in_firebase(admin_client_logged_in):
+    target = make(USER_EMAIL, Role.USER)
+    victim = Client()
+    victim.force_login(target)
+
+    with mock.patch("accounts.firebase.set_account_disabled", return_value=True) as fb:
+        response = run_action(admin_client_logged_in, "disable_accounts", target)
+
+    assert response.status_code == 200
+    fb.assert_called_once_with(USER_EMAIL, True)
+    target.refresh_from_db()
+    assert not target.is_active
+    # Their open session ends on the next request.
+    assert victim.get(reverse("reservations:calendar")).status_code == 302
+
+
+def test_disable_action_still_disables_locally_when_firebase_is_down(admin_client_logged_in):
+    target = make(USER_EMAIL, Role.USER)
+    with mock.patch("accounts.firebase.set_account_disabled", side_effect=AuthServiceUnavailable()):
+        response = run_action(admin_client_logged_in, "disable_accounts", target)
+    target.refresh_from_db()
+    assert not target.is_active
+    assert b"Firebase could not be updated" in response.content
+
+
+def test_admin_cannot_disable_themselves(admin_client_logged_in):
+    me = User.objects.get(email=ADMIN_EMAIL)
+    with mock.patch("accounts.firebase.set_account_disabled") as fb:
+        response = run_action(admin_client_logged_in, "disable_accounts", me)
+    fb.assert_not_called()
+    me.refresh_from_db()
+    assert me.is_active
+    assert b"cannot disable your own account" in response.content
+
+
+def test_enable_action(admin_client_logged_in):
+    target = make(USER_EMAIL, Role.USER)
+    target.is_active = False
+    target.save()
+    with mock.patch("accounts.firebase.set_account_disabled", return_value=True) as fb:
+        run_action(admin_client_logged_in, "enable_accounts", target)
+    fb.assert_called_once_with(USER_EMAIL, False)
+    target.refresh_from_db()
+    assert target.is_active
+
+
+def test_enable_action_refuses_revoked_admin(admin_client_logged_in):
+    revoked = User.objects.create_user(username="govfleetadmin02@dost.gov.ph", email="govfleetadmin02@dost.gov.ph",
+                                       is_active=False)
+    with mock.patch("accounts.firebase.set_account_disabled") as fb:
+        response = run_action(admin_client_logged_in, "enable_accounts", revoked)
+    fb.assert_not_called()
+    revoked.refresh_from_db()
+    assert not revoked.is_active
+    assert b"Re-approve this admin" in response.content
+
+
+def test_active_flag_is_not_editable_on_the_user_form(admin_client_logged_in):
+    target = make(USER_EMAIL, Role.USER)
+    response = admin_client_logged_in.get(reverse("admin:auth_user_change", args=[target.pk]))
+    assert response.status_code == 200
+    assert b'name="is_active"' not in response.content
+
+
 @pytest.mark.parametrize("role, email", [(Role.USER, USER_EMAIL), (Role.SCHEDULER, "pedrosantos@dict.gov.ph")])
 def test_admin_site_forbidden_for_non_admins(client, role, email):
     client.force_login(make(email, role))

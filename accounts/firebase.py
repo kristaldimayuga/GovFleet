@@ -96,6 +96,28 @@ def ensure_verified_account(email):
         raise AuthServiceUnavailable() from exc
 
 
+def set_account_disabled(email, disabled):
+    """Disable or re-enable the Firebase account for `email`.
+
+    Disabling also revokes its refresh tokens, so ID tokens already issued
+    fail verify_id_token(check_revoked=True). Returns False if Firebase has
+    no account for this email (nothing to change there).
+    """
+    app = _app()
+    try:
+        try:
+            record = auth.get_user_by_email(email, app=app)
+        except auth.UserNotFoundError:
+            return False
+        auth.update_user(record.uid, disabled=disabled, app=app)
+        if disabled:
+            auth.revoke_refresh_tokens(record.uid, app=app)
+        return True
+    except fb_exceptions.FirebaseError as exc:
+        logger.error("Firebase error while changing %s: %s", email, type(exc).__name__)
+        raise AuthServiceUnavailable() from exc
+
+
 def password_setup_link(email):
     """One-time link (valid ~1 hour) that lets the account owner set a password."""
     try:
