@@ -12,7 +12,7 @@ GovFleet is a centralized, web-based vehicle reservation and dispatch system for
 
 | ID | Feature | Status |
 |---|---|---|
-| F-01 | Vehicle Reservation Request | ✅ Implemented & tested |
+| F-01 | Vehicle Reservation Request | ✅ Implemented & tested - DONE |
 | — | Firebase Authentication + RBAC (Admin / Scheduler / User) | ✅ Implemented & tested |
 | — | Request approval: Approve / Reject (with reason), My requests, Cancel | ✅ Implemented & tested ([QA round 1](docs/Phase-2-QA-round-1.md)) |
 | — | Vehicle requests: users ask Admins to add a new vehicle; Admins register it | ✅ Implemented & tested ([details](docs/Vehicle-requests.md)) |
