@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Vehicle requests · GovFleet{% endblock %}
+
+{% block content %}
+<section class="card" id="vehicle-request-review"
+         data-list-url="{% url 'api:vehicle-request-review-queue' %}"
+         data-approve-url-template="{% url 'api:vehicle-request-approve' 0 %}"
+         data-reject-url-template="{% url 'api:vehicle-request-reject' 0 %}">
+  <div class="page-head">
+    <h1>Vehicle requests</h1>
+    <div class="filters" role="group" aria-label="Show">
+      <button type="button" data-status="PENDING" aria-pressed="true">Pending</button>
+      <button type="button" data-status="APPROVED" aria-pressed="false">Approved</button>
+      <button type="button" data-status="REJECTED" aria-pressed="false">Rejected</button>
+      <button type="button" data-status="CANCELLED" aria-pressed="false">Cancelled</button>
+      <button type="button" data-status="ALL" aria-pressed="false">All</button>
+    </div>
+  </div>
+  <p class="hint">Users ask for kinds of vehicles the fleet doesn't have, for example a 50-seat bus. Find a vehicle that matches, then press <strong>Approve…</strong> and register it: it is added to the fleet and linked to the request, and the requester can reserve it. To reject, give a reason; the requester sees it.</p>
+
+  <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
+
+  <div class="table-wrap">
+    <table class="list" aria-describedby="list-status">
+      <thead>
+        <tr><th>Request</th><th>Requested by</th><th>Vehicle type</th><th>Seats</th><th>Reason</th><th>Status</th><th>Actions</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p id="list-status" class="empty">Loading…</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'reservations/common.js' %}"></script>
+<script src="{% static 'reservations/vehicle_request_review.js' %}"></script>
+{% endblock %}

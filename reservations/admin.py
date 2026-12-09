@@ -3,7 +3,7 @@ from django.contrib.admin import helpers
 from django.template.response import TemplateResponse
 from django.urls import reverse
 
-from .models import Reservation, Vehicle
+from .models import Reservation, Vehicle, VehicleRequest
 from .services import ReservationError, ReservationWorkflowService
 
 
@@ -93,3 +93,34 @@ class ReservationAdmin(admin.ModelAdmin):
             "missing_reason": "apply" in request.POST,
         }
         return TemplateResponse(request, "admin/reservations/reservation/reject_reason.html", context)
+
+
+@admin.register(VehicleRequest)
+class VehicleRequestAdmin(admin.ModelAdmin):
+    """Read-only history. Vehicle requests are approved (by registering the new
+    vehicle that fulfils them) or rejected on the Vehicle requests page, which
+    goes through VehicleRequestService."""
+
+    list_display = (
+        "request_id", "vehicle_type", "capacity", "requester", "status", "fulfilled_by", "reviewed_by", "created_at",
+    )
+    list_display_links = ("request_id",)
+    list_filter = ("status",)
+    search_fields = ("vehicle_type", "reason", "requester__username")
+    list_select_related = ("requester", "reviewed_by", "fulfilled_by")
+    ordering = ("-pk",)
+    readonly_fields = (
+        "request_id", "requester", "vehicle_type", "capacity", "reason", "status", "fulfilled_by",
+        "reviewed_by", "reviewed_at", "rejection_reason", "cancelled_at", "created_at", "updated_at",
+    )
+    fields = readonly_fields
+
+    @admin.display(description="ID", ordering="pk")
+    def request_id(self, obj):
+        return obj.display_id
+
+    def has_add_permission(self, request):
+        return False  # users file these on the Request a vehicle page
+
+    def has_delete_permission(self, request, obj=None):
+        return False  # keep the history

@@ -3,7 +3,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from ..models import Reservation, Vehicle
+from ..models import Reservation, Vehicle, VehicleRequest
 
 
 class VehicleSerializer(serializers.ModelSerializer):
@@ -142,6 +142,64 @@ class AvailabilityRangeSerializer(serializers.Serializer):
 
 class DayQuerySerializer(serializers.Serializer):
     date = serializers.DateField()
+
+
+# --- Vehicle requests (ask the Admins to add a vehicle to the fleet) ---------
+
+class VehicleRequestCreateSerializer(serializers.Serializer):
+    # Shape checks only; the limits are enforced by VehicleRequestService.
+    vehicle_type = serializers.CharField(max_length=50, trim_whitespace=True)
+    capacity = serializers.IntegerField()
+    reason = serializers.CharField(max_length=500, trim_whitespace=True)
+
+
+class VehicleRequestSerializer(serializers.ModelSerializer):
+    """A vehicle request as its requester sees it. Reviewer identity is not shown."""
+
+    fulfilled_by = VehicleSerializer(read_only=True)
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta:
+        model = VehicleRequest
+        fields = [
+            "id", "display_id", "vehicle_type", "capacity", "reason", "status", "created_at",
+            "reviewed_at", "rejection_reason", "fulfilled_by", "cancelled_at", "can_cancel",
+        ]
+
+    def get_can_cancel(self, obj):
+        return obj.status == VehicleRequest.Status.PENDING
+
+
+class VehicleRequestReviewSerializer(VehicleRequestSerializer):
+    """A vehicle request as Admins see it on the Vehicle requests page."""
+
+    requester = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
+    can_review = serializers.SerializerMethodField()
+
+    class Meta(VehicleRequestSerializer.Meta):
+        fields = [f for f in VehicleRequestSerializer.Meta.fields if f != "can_cancel"] + [
+            "requester", "reviewed_by", "can_review",
+        ]
+
+    def get_requester(self, obj):
+        return obj.requester.email or obj.requester.get_username()
+
+    def get_reviewed_by(self, obj):
+        return obj.reviewed_by.email if obj.reviewed_by else None
+
+    def get_can_review(self, obj):
+        return obj.status == VehicleRequest.Status.PENDING
+
+
+class VehicleRequestApproveSerializer(serializers.Serializer):
+    """The new vehicle the Admin registers to fulfil the request. Shape checks
+    only; the rules (unique plate, seat range) live in VehicleRequestService."""
+
+    plate_number = serializers.CharField(max_length=20, trim_whitespace=True)
+    name = serializers.CharField(max_length=100, trim_whitespace=True)
+    vehicle_type = serializers.CharField(max_length=50, trim_whitespace=True)
+    capacity = serializers.IntegerField()
 
 
 def day_summary(day):
