@@ -114,6 +114,24 @@ document.getElementById("verify-done").addEventListener("click", async () => {
 
 // --- Firebase -> Django session --------------------------------------------------
 
+// Names typed on the sign-up form, kept until the first sign-in after the
+// email is verified (possibly after a reload), then sent with it once.
+const SIGNUP_NAME_KEY = "govfleet.signupName";
+const NAME_PATTERN = /^[\p{L} .'-]*\p{L}[\p{L} .'-]*$/u;
+
+function cleanName(value) {
+  return value.trim().split(/\s+/).join(" ");
+}
+
+function pendingSignupName(email) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SIGNUP_NAME_KEY) || "null");
+    return saved && saved.email === String(email || "").trim().toLowerCase() ? saved : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function startSession(user) {
   clearMessage();
   if (!user.emailVerified) {
@@ -127,12 +145,20 @@ async function startSession(user) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": getCookie("csrftoken") },
-      body: JSON.stringify({ idToken, next: root.dataset.next }),
+      body: JSON.stringify({
+        idToken,
+        next: root.dataset.next,
+        ...(pendingSignupName(user.email) ? {
+          first_name: pendingSignupName(user.email).firstName,
+          last_name: pendingSignupName(user.email).lastName,
+        } : {}),
+      }),
     });
     let body = {};
     try { body = await response.json(); } catch (_) { /* empty */ }
 
     if (response.ok && body.redirect) {
+      try { sessionStorage.removeItem(SIGNUP_NAME_KEY); } catch (_) { /* private mode */ }
       window.location.assign(body.redirect);
       return;
     }
@@ -173,12 +199,21 @@ signupForm.addEventListener("submit", async (event) => {
   const email = normalize(document.getElementById("signup-email").value);
   const password = document.getElementById("signup-password").value;
   const confirm = document.getElementById("signup-confirm").value;
+  const firstName = cleanName(document.getElementById("signup-first-name").value);
+  const lastName = cleanName(document.getElementById("signup-last-name").value);
+  if (!firstName || !lastName) return show("error", "Enter your first and last name.");
+  if (!NAME_PATTERN.test(firstName) || !NAME_PATTERN.test(lastName) || firstName.length > 50 || lastName.length > 50) {
+    return show("error", "Names can only contain letters, spaces, periods, apostrophes and hyphens (up to 50 characters).");
+  }
   if (ADMIN_EMAIL.test(email)) return show("error", "Admin accounts are created by an existing Admin, not here.");
   if (!USER_EMAIL.test(email)) return show("error", "Use your agency email in the form firstnamelastname@agency.gov.ph.");
   if (password.length < 8) return show("error", "Choose a password with at least 8 characters.");
   if (password !== confirm) return show("error", "The passwords do not match.");
   setBusy(true);
   try {
+    try {
+      sessionStorage.setItem(SIGNUP_NAME_KEY, JSON.stringify({ email, firstName, lastName }));
+    } catch (_) { /* private mode: the name can still be added on My account */ }
     const cred = await fb.createUserWithEmailAndPassword(auth, email, password);
     await fb.sendEmailVerification(cred.user);
     showVerify(email, true);

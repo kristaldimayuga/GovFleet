@@ -6,18 +6,21 @@
 <section class="card" id="review"
          data-list-url="{% url 'api:review-queue' %}"
          data-approve-url-template="{% url 'api:reservation-approve' 0 %}"
-         data-reject-url-template="{% url 'api:reservation-reject' 0 %}">
+         data-reject-url-template="{% url 'api:reservation-reject' 0 %}"
+         data-ticket-url-template="{% url 'api:reservation-ticket' 0 %}">
   <div class="page-head">
     <h1>Requests</h1>
     <div class="filters" role="group" aria-label="Show">
       <button type="button" data-status="PENDING" aria-pressed="true">Pending</button>
       <button type="button" data-status="APPROVED" aria-pressed="false">Approved</button>
+      <button type="button" data-status="ONGOING" aria-pressed="false">Ongoing</button>
+      <button type="button" data-status="COMPLETED" aria-pressed="false">Completed</button>
       <button type="button" data-status="REJECTED" aria-pressed="false">Rejected</button>
       <button type="button" data-status="CANCELLED" aria-pressed="false">Cancelled</button>
+      <button type="button" data-status="EXPIRED" aria-pressed="false">Expired</button>
       <button type="button" data-status="ALL" aria-pressed="false">All</button>
     </div>
   </div>
-  <p class="hint">Approve or reject vehicle requests. Several people can request the same vehicle and time; once one is approved, the others for that vehicle and time can't be approved, so reject them with a reason.</p>
 
   <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
 
@@ -35,5 +38,7 @@
 
 {% block scripts %}
 <script src="{% static 'reservations/common.js' %}"></script>
+<script src="{% static 'reservations/vendor/jspdf-4.2.1/jspdf.umd.min.js' %}"></script>
+<script src="{% static 'reservations/pdf.js' %}"></script>
 <script src="{% static 'reservations/review.js' %}"></script>
 {% endblock %}

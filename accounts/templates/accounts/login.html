@@ -37,6 +37,16 @@
   </form>
 
   <form id="signup-form" novalidate hidden>
+    <div class="form-row form-row-even">
+      <div>
+        <label for="signup-first-name">First name</label>
+        <input id="signup-first-name" type="text" maxlength="50" autocomplete="given-name" required>
+      </div>
+      <div>
+        <label for="signup-last-name">Last name</label>
+        <input id="signup-last-name" type="text" maxlength="50" autocomplete="family-name" required>
+      </div>
+    </div>
     <label for="signup-email">Agency email</label>
     <input id="signup-email" type="email" autocomplete="username" required>
     <p class="format-hint">Format: firstnamelastname@agency.gov.ph (letters only before the @).</p>

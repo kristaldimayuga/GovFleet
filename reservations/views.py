@@ -55,3 +55,12 @@ def vehicle_request_review_page(request):
     if role_of(request.user) != Role.ADMIN:
         raise PermissionDenied
     return render(request, "reservations/vehicle_request_review.html")
+
+
+@login_required
+@ensure_csrf_cookie
+def reports_page(request):
+    """Admins and Schedulers: vehicle utilization report (PDF)."""
+    if not is_staff_role(request.user):
+        raise PermissionDenied
+    return render(request, "reservations/reports.html")

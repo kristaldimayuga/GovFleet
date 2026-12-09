@@ -3,7 +3,9 @@
 import logging
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render, resolve_url
@@ -18,8 +20,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from .models import Role
 from .services.account_service import AccountService, role_of
 from .services.exceptions import AccountError
+from .services.names import InvalidName, full_name, set_name
 
 logger = logging.getLogger("govfleet.auth")
 
@@ -73,8 +77,41 @@ class SessionLoginView(APIView):
             return Response({"detail": exc.message, "code": exc.code}, status=exc.status)
 
         login(request._request, user, backend=SESSION_BACKEND)
+        _save_signup_name(user, request.data.get("first_name"), request.data.get("last_name"))
         next_url = _safe_next(request._request, request.data.get("next"))
         return Response({"redirect": next_url, "role": role_of(user)})
+
+
+def _save_signup_name(user, first_name, last_name):
+    """Names typed on the sign-up form arrive with the first sign-in. Saved
+    only if the account has no name yet, and only for Users and Schedulers;
+    an invalid name never blocks sign-in (it can be fixed on My account)."""
+    if not first_name or not last_name or full_name(user) or role_of(user) == Role.ADMIN:
+        return
+    try:
+        set_name(user, str(first_name), str(last_name))
+    except InvalidName:
+        logger.info("Ignored an invalid sign-up name for %s", user.email)
+
+
+@login_required
+def account_page(request):
+    """My account: Users and Schedulers set the name staff see on their requests."""
+    if role_of(request.user) == Role.ADMIN:
+        raise PermissionDenied  # shared admin mailboxes have no personal name
+    errors = {}
+    values = {"first_name": request.user.first_name, "last_name": request.user.last_name}
+    if request.method == "POST":
+        values = {key: request.POST.get(key, "") for key in values}
+        try:
+            set_name(request.user, values["first_name"], values["last_name"])
+        except InvalidName as exc:
+            field = "last_name" if str(exc).startswith("Last name") else "first_name"
+            errors[field] = str(exc)
+        else:
+            messages.success(request, "Your name was saved.")
+            return redirect("account")
+    return render(request, "accounts/account.html", {"values": values, "errors": errors})
 
 
 @require_POST
@@ -96,6 +133,8 @@ class MeView(APIView):
                 "role": role_of(user),
                 "agency": profile.agency if profile else "",
                 "display_name": profile.display_name if profile else "",
+                "first_name": user.first_name,
+                "last_name": user.last_name,
             }
         )
 

@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from ..models import Vehicle, VehicleRequest
 from .exceptions import InvalidStatusTransition, ReservationNotFound, ReservationValidationError
+from .notification_service import NotificationService
 
 Status = VehicleRequest.Status
 MAX_TYPE_LENGTH = 50
@@ -131,6 +132,7 @@ class VehicleRequestService:
                     "status", "fulfilled_by", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at",
                 ]
             )
+            NotificationService.notify_vehicle_request_decided(vehicle_request)
             return vehicle_request
 
     @classmethod
@@ -152,6 +154,7 @@ class VehicleRequestService:
             vehicle_request.save(
                 update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"]
             )
+            NotificationService.notify_vehicle_request_decided(vehicle_request)
             return vehicle_request
 
     @classmethod

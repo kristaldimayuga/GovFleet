@@ -18,14 +18,43 @@
         {% if can_review %}
           <a href="{% url 'reservations:review' %}"{% if request.resolver_match.url_name == 'review' %} aria-current="page"{% endif %}>Requests{% if pending_review_count %} <span class="badge" title="Pending requests">{{ pending_review_count }}</span>{% endif %}</a>
         {% endif %}
+        {% if can_review %}
+          <a href="{% url 'reservations:reports' %}"{% if request.resolver_match.url_name == 'reports' %} aria-current="page"{% endif %}>Reports</a>
+        {% endif %}
         {% if is_admin %}
           <a href="{% url 'reservations:vehicle-requests' %}"{% if request.resolver_match.url_name == 'vehicle-requests' %} aria-current="page"{% endif %}>Vehicle requests{% if pending_vehicle_request_count %} <span class="badge" title="Pending vehicle requests">{{ pending_vehicle_request_count }}</span>{% endif %}</a>
         {% endif %}
       </nav>
       <div class="user">
-        <span>{{ user.email|default:user.get_username }}</span>
-        {% if user.profile %}<span class="role-badge role-{{ user.profile.role|lower }}">{{ user.profile.get_role_display }}</span>{% endif %}
-        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
+        <div class="notifications" id="notifications"
+             data-list-url="{% url 'api:notifications' %}"
+             data-read-url="{% url 'api:notifications-read' %}">
+          <button type="button" class="bell" id="notifications-toggle"
+                  aria-haspopup="true" aria-expanded="false" aria-controls="notifications-panel"
+                  aria-label="Notifications{% if unread_notification_count %}, {{ unread_notification_count }} unread{% endif %}">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="badge" id="notifications-count"{% if not unread_notification_count %} hidden{% endif %}>{{ unread_notification_count }}</span>
+          </button>
+          <div class="notifications-panel" id="notifications-panel" role="region" aria-label="Notifications" hidden>
+            <div class="notifications-head">
+              <strong>Notifications</strong>
+              <button type="button" class="link-button" id="notifications-mark-all">Mark all as read</button>
+            </div>
+            <ul class="notifications-list" id="notifications-list"></ul>
+            <p class="notifications-empty" id="notifications-status">Loading…</p>
+          </div>
+        </div>
+        {% if user.is_staff %}
+          <span>{{ user.email|default:user.get_username }}</span>
+        {% else %}
+          <a class="account-link" href="{% url 'account' %}" title="My account"{% if request.resolver_match.url_name == 'account' %} aria-current="page"{% endif %}>{% if user.first_name or user.last_name %}{{ user.get_full_name }}{% else %}{{ user.email|default:user.get_username }}{% endif %}</a>
+        {% endif %}
+        {% if user.is_staff %}
+          {# Admins: the role badge is also the way into the admin site. #}
+          <a class="role-badge role-{{ user.profile.role|lower|default:'admin' }} role-link" href="{% url 'admin:index' %}" title="Open the admin site">{{ user.profile.get_role_display|default:"Admin" }}</a>
+        {% elif user.profile %}
+          <span class="role-badge role-{{ user.profile.role|lower }}">{{ user.profile.get_role_display }}</span>
+        {% endif %}
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button type="submit" class="link-button">Log out</button>
@@ -34,8 +63,12 @@
     {% endif %}
   </header>
   <main class="container">
+    {% if user.is_authenticated and not user.is_staff and not user.first_name and request.resolver_match.url_name != 'account' %}
+      <p class="alert name-notice">Your account has no name yet. <a href="{% url 'account' %}">Add your name</a></p>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
+  {% if user.is_authenticated %}<script src="{% static 'reservations/notifications.js' %}"></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

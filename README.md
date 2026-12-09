@@ -16,9 +16,10 @@ GovFleet is a centralized, web-based vehicle reservation and dispatch system for
 | — | Firebase Authentication + RBAC (Admin / Scheduler / User) | ✅ Implemented & tested |
 | — | Request approval: Approve / Reject (with reason), My requests, Cancel | ✅ Implemented & tested ([QA round 1](docs/Phase-2-QA-round-1.md)) |
 | — | Vehicle requests: users ask Admins to add a new vehicle; Admins register it | ✅ Implemented & tested ([details](docs/Vehicle-requests.md)) |
+| — | Notifications: a bell menu tells users when their requests are approved or rejected | ✅ Implemented & tested |
 | — | Driver assignment | Planned |
-| — | Celery background status updates & reminders | Planned |
-| — | jsPDF trip tickets & utilization reports | Planned |
+| — | Background jobs: automatic Ongoing / Completed / Expired, and trip reminders 24 h, 6 h and 1 h ahead (Celery + Redis) | ✅ Implemented & tested |
+| — | PDF trip tickets and vehicle utilization reports (jsPDF) | ✅ Implemented & tested |
 
 See the [F-01 implementation report](docs/F-01-implementation-report.md) for design details, API contract, and test results, and the [Lab Activity 3 summary](docs/LA3-summary.md) for the TC-05 database-outage finding and its fix.
 
@@ -26,11 +27,11 @@ See the [F-01 implementation report](docs/F-01-implementation-report.md) for des
 
 | Layer | Technology |
 |---|---|
-| Presentation | Django Templates, FullCalendar 6.1.15 (served locally; jsPDF planned) |
+| Presentation | Django Templates, FullCalendar 6.1.15 and jsPDF 4.2.1 (both served locally) |
 | Application / business logic | Python 3.14, Django 5.2, Django REST Framework 3.16 |
 | Data | PostgreSQL 17 via Django ORM |
 | Authentication | Firebase Authentication (email/password + Google), verified in Django with `firebase-admin`; Firebase JS SDK 13.2.0 served locally |
-| Background jobs | Celery + Django-Celery-Beat + Redis (planned) |
+| Background jobs | Celery 5.7 + Django-Celery-Beat 2.9 + Redis |
 
 ## Project structure
 
@@ -61,6 +62,7 @@ docs/                     Reports and documentation
 
 ### Prerequisites
 - Python 3.12+ (developed on 3.14)
+- Redis 6+ for the background jobs. On Windows, run it in WSL (Ubuntu): `sudo apt install redis-server`, then `sudo systemctl enable --now redis-server`. Windows reaches it at `127.0.0.1:6379`.
 - PostgreSQL 13+ (developed on 17) and access to its `postgres` superuser
 
 ### 1. Install dependencies
@@ -105,6 +107,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup_db.ps1
 | Scheduler | `firstnamelastname@<agency>.gov.ph` | A User promoted by an Admin (*Admin → Users*) | Everyone's reservations; approves/rejects requests |
 | User | `firstnamelastname@<agency>.gov.ph` | Signs up on the sign-in page and verifies their email, or `manage.py create_user <email>` for project accounts without an inbox | Own requests (*My requests*, with status and Cancel) + how many vehicles are free each day |
 
+**Names:** Users and Schedulers give their first and last name when signing up, or later under *My account* (click your name or email in the top bar). Admins edit names under *Admin → Users*, and `create_user` takes `--first-name` / `--last-name`. Admins and Schedulers see the requester's name (with the email) on the Requests page, the calendar and Vehicle requests. Requesters never see who reviewed their request.
+
 ### Request approval
 
 ```text
@@ -113,9 +117,11 @@ PENDING ──approve──► APPROVED        (Admin/Scheduler; vehicle must be
    └──────┴─cancel─► CANCELLED       (the requester, until the trip starts)
 ```
 
+- When an Admin or Scheduler books on the calendar, they press **Confirm Reservation** and confirm in a pop-up; the booking is approved right away (the vehicle must be free), with no review step.
 - Several people can request the same vehicle and time. Pending requests don't hold the vehicle; only an **approved** trip does.
 - Once one request is approved, the others for that vehicle and time stay pending but can't be approved (409). The Requests page marks them, and the Scheduler rejects them with a reason.
 - Admins and Schedulers review on the **Requests** page (the badge shows how many are pending). Admins can also use the *Approve* / *Reject* actions in *Admin → Reservations*; the status itself can't be edited there.
+- **Notifications:** when a request or vehicle request is approved or rejected, the requester gets a notification in the bell menu (top right of every page), with the vehicle, time and any rejection reason, and a link to the request. The badge shows how many are unread; opening the menu marks them as read. Cancelling your own request, or a Scheduler/Admin deciding their own request, sends nothing.
 - Requests and vehicles are shown as `RES-001` and `VEH-001`. These are display IDs; the database keys are plain numbers.
 
 Matching the Admin email pattern is never enough on its own: the address must also be verified and approved.
@@ -131,7 +137,24 @@ Matching the Admin email pattern is never enough on its own: the address must al
 - Sign in at http://127.0.0.1:8000/ (email/password or Google)
 - *Calendar* to request a vehicle, *My requests* to track or cancel them, *Requests* (Admins/Schedulers) to approve or reject
 - *Request a vehicle* to ask the Admins for a kind of vehicle the fleet doesn't have; *Vehicle requests* (Admins) to register a matching vehicle or reject ([details](docs/Vehicle-requests.md))
+- *Trip ticket* (My requests, and Requests for Admins/Schedulers) downloads a PDF ticket for an approved, ongoing or completed trip. Users get tickets for their own trips only; only staff copies show who approved it.
+- *Reports* (Admins/Schedulers): vehicle utilization for a date range (trips, hours booked, utilization per vehicle, requests by status), on screen and as a PDF. A range with no trips says so instead of producing an empty table.
 - Admins manage vehicles and accounts at http://127.0.0.1:8000/admin/
+
+### 6. Run the background jobs
+Status changes and reminders need a Celery **worker** and the **beat** scheduler, each in its own terminal, with Redis running (on Windows, open Ubuntu or run `wsl -d Ubuntu -e true` first):
+```powershell
+.\.venv\Scripts\celery.exe -A govfleet worker --pool=solo -l info   # --pool=solo is required on Windows
+.\.venv\Scripts\celery.exe -A govfleet beat -l info
+```
+Every minute they:
+- move **Approved** trips to **Ongoing** at their start time and to **Completed** at their end time;
+- mark requests still **Pending** at their start time as **Expired**, and notify the requester;
+- send in-app reminders (bell menu) **24 h, 6 h and 1 h** before each approved trip. A trip approved late only gets the reminders still ahead of it.
+
+Every job is safe to run twice: status changes only apply to rows still in the old status, and a database constraint allows each reminder or expiry notice only once per trip. Database errors are retried with backoff (up to 5 times) and logged; anything missed is caught up on the next run, e.g. a trip that ended while the worker was off goes straight to Completed. The schedule is visible to Admins under *Admin → Periodic tasks*.
+
+Without Celery, `manage.py run_background_jobs` does one run immediately.
 
 ### Run the tests
 ```powershell
@@ -153,7 +176,7 @@ Users never receive other people's reservations, booking times or conflict detai
 | POST | `/api/reservations/` | Submit a reservation request (rate-limited per user); `409` if the vehicle is already **approved** for that time, or you already have a pending request for it |
 | GET | `/api/reservations/mine/` | Your own requests with status, rejection reason and `can_cancel` |
 | POST | `/api/reservations/<id>/cancel/` | Cancel your own pending/approved request before it starts |
-| GET | `/api/reservations/review/?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|ALL` | Admin/Scheduler: requests to review, with what blocks approval |
+| GET | `/api/reservations/review/?status=PENDING\|APPROVED\|ONGOING\|COMPLETED\|REJECTED\|CANCELLED\|EXPIRED\|ALL` | Admin/Scheduler: requests to review, with what blocks approval |
 | POST | `/api/reservations/<id>/approve/` | Admin/Scheduler: approve a pending request |
 | POST | `/api/reservations/<id>/reject/` | Admin/Scheduler: reject a pending request, `{"reason": "..."}` |
 | POST | `/api/vehicle-requests/` | Ask the Admins to add a vehicle, `{"vehicle_type", "capacity", "reason"}` (rate-limited) |
@@ -162,7 +185,11 @@ Users never receive other people's reservations, booking times or conflict detai
 | GET | `/api/vehicle-requests/review/?status=...` | Admin: vehicle requests to review |
 | POST | `/api/vehicle-requests/<id>/approve/` | Admin: register the new vehicle `{"plate_number", "name", "vehicle_type", "capacity"}` and approve |
 | POST | `/api/vehicle-requests/<id>/reject/` | Admin: reject, `{"reason": "..."}` |
-| GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed of pending/approved/ongoing trips (Users: own only; Admin/Scheduler: everyone's, with requester) |
+| GET | `/api/notifications/` | Your newest notifications (20) and unread count, `{"unread", "results"}` |
+| POST | `/api/notifications/read/` | Mark your notifications as read: `{"ids": [..]}`, or `{}` for all; returns the new unread count |
+| GET | `/api/reservations/<id>/ticket/` | Trip ticket data (approved/ongoing/completed only, else `409`); Users: own trips only (`404` otherwise); `approved_by` only for Admin/Scheduler |
+| GET | `/api/reports/utilization/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Admin/Scheduler: per-vehicle trips, booked hours and utilization (both dates included, max 366 days) |
+| GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed of pending/approved/ongoing/completed trips (Users: own only; Admin/Scheduler: everyone's, with requester) |
 | GET | `/api/availability/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Free vehicles per day, `[{date, total, available}]`; only approved trips take a vehicle (end exclusive, max 62 days) |
 | GET | `/api/availability/day/?date=YYYY-MM-DD` | One day's count plus the vehicles still free |
 | GET | `/api/me/` | Signed-in account, role and agency |

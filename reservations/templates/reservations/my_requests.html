@@ -6,12 +6,12 @@
 <section class="card" id="my-requests"
          data-list-url="{% url 'api:my-reservations' %}"
          data-cancel-url-template="{% url 'api:reservation-cancel' 0 %}"
+         data-ticket-url-template="{% url 'api:reservation-ticket' 0 %}"
          data-calendar-url="{% url 'reservations:calendar' %}">
   <div class="page-head">
     <h1>My requests</h1>
     <a href="{% url 'reservations:calendar' %}">+ Request a vehicle</a>
   </div>
-  <p class="hint">Every vehicle request you have made and its approval status. A Scheduler or Admin approves or rejects each request. You can cancel a pending or approved request until the trip starts.</p>
 
   <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
 
@@ -29,5 +29,7 @@
 
 {% block scripts %}
 <script src="{% static 'reservations/common.js' %}"></script>
+<script src="{% static 'reservations/vendor/jspdf-4.2.1/jspdf.umd.min.js' %}"></script>
+<script src="{% static 'reservations/pdf.js' %}"></script>
 <script src="{% static 'reservations/my_requests.js' %}"></script>
 {% endblock %}

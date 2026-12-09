@@ -50,6 +50,9 @@ class Reservation(models.Model):
         ONGOING = "ONGOING", "Ongoing"
         COMPLETED = "COMPLETED", "Completed"
         CANCELLED = "CANCELLED", "Cancelled"
+        # Still pending when its start time came: nobody approved or rejected
+        # it in time. Set by the background job (reservations/tasks.py).
+        EXPIRED = "EXPIRED", "Expired"
 
     # Statuses that occupy the vehicle's time slot. Pending requests do NOT:
     # several people may request the same vehicle and time, and a Scheduler
@@ -57,6 +60,8 @@ class Reservation(models.Model):
     BLOCKING_STATUSES = (Status.APPROVED, Status.ONGOING)
     # Statuses still "alive" (shown on the calendar).
     ACTIVE_STATUSES = (Status.PENDING, Status.APPROVED, Status.ONGOING)
+    # Shown on the calendar: live requests plus finished trips (history).
+    CALENDAR_STATUSES = ACTIVE_STATUSES + (Status.COMPLETED,)
 
     requester = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reservations"
@@ -178,3 +183,80 @@ class VehicleRequest(models.Model):
     def display_id(self):
         """Human-friendly ID, e.g. VRQ-007. Display only; the key stays numeric."""
         return format_display_id("VRQ", self.pk)
+
+
+class Notification(models.Model):
+    """An in-app message for a requester, shown in the bell menu: a decision on
+    one of their requests (approved or rejected), a request that expired, or a
+    reminder before an approved trip.
+
+    Created in the same transaction as the change it reports, so the change
+    and its notification are saved together or not at all. Each notification
+    is about exactly one reservation or vehicle request.
+    """
+
+    class Kind(models.TextChoices):
+        RESERVATION_APPROVED = "RESERVATION_APPROVED", "Reservation approved"
+        RESERVATION_REJECTED = "RESERVATION_REJECTED", "Reservation rejected"
+        VEHICLE_REQUEST_APPROVED = "VEHICLE_REQUEST_APPROVED", "Vehicle request approved"
+        VEHICLE_REQUEST_REJECTED = "VEHICLE_REQUEST_REJECTED", "Vehicle request rejected"
+        # Sent by the background jobs (reservations/tasks.py).
+        RESERVATION_EXPIRED = "RESERVATION_EXPIRED", "Reservation expired"
+        TRIP_REMINDER_24H = "TRIP_REMINDER_24H", "Trip reminder (24 hours)"
+        TRIP_REMINDER_6H = "TRIP_REMINDER_6H", "Trip reminder (6 hours)"
+        TRIP_REMINDER_1H = "TRIP_REMINDER_1H", "Trip reminder (1 hour)"
+
+    # At most one of each of these per reservation, enforced by the database,
+    # so a job that runs twice (retry, two workers) never sends a duplicate.
+    ONCE_PER_RESERVATION_KINDS = (
+        Kind.RESERVATION_EXPIRED, Kind.TRIP_REMINDER_24H, Kind.TRIP_REMINDER_6H, Kind.TRIP_REMINDER_1H,
+    )
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    kind = models.CharField(max_length=30, choices=Kind.choices)
+    reservation = models.ForeignKey(
+        Reservation, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
+    )
+    vehicle_request = models.ForeignKey(
+        VehicleRequest, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
+    )
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["recipient", "-created_at"], name="notif_recipient_recent_idx"),
+            # Unread count for the bell badge.
+            models.Index(
+                fields=["recipient"], condition=Q(read_at__isnull=True), name="notif_recipient_unread_idx"
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(reservation__isnull=False, vehicle_request__isnull=True)
+                    | Q(reservation__isnull=True, vehicle_request__isnull=False)
+                ),
+                name="notification_about_exactly_one_request",
+            ),
+            models.UniqueConstraint(
+                fields=["reservation", "kind"],
+                condition=Q(
+                    kind__in=[
+                        "RESERVATION_EXPIRED", "TRIP_REMINDER_24H", "TRIP_REMINDER_6H", "TRIP_REMINDER_1H",
+                    ]
+                ),
+                name="notification_once_per_reservation",
+            ),
+        ]
+
+    def __str__(self):
+        subject = self.reservation or self.vehicle_request
+        return f"{self.get_kind_display()}: {subject.display_id if subject else '?'} → {self.recipient}"
+
+    @property
+    def is_read(self):
+        return self.read_at is not None

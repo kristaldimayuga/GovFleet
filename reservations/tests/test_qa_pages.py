@@ -209,3 +209,13 @@ def test_new_request_for_approved_slot_is_409(api_client, client_for, other_user
         format="json",
     )
     assert response.status_code == 409
+
+
+def test_admin_role_badge_is_the_admin_link(admin_user, scheduler_user):
+    admin_url = reverse("admin:index")
+    page = signed_in(admin_user).get(reverse("reservations:calendar")).content.decode()
+    assert page.count(f'href="{admin_url}"') == 1
+    assert 'class="role-badge role-admin role-link"' in page
+    scheduler_page = signed_in(scheduler_user).get(reverse("reservations:calendar")).content.decode()
+    assert f'href="{admin_url}"' not in scheduler_page
+    assert '<span class="role-badge role-scheduler">Scheduler</span>' in scheduler_page

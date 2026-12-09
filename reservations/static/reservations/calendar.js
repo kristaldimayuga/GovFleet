@@ -41,6 +41,8 @@
   const checkButton = document.getElementById("check-availability");
   const submitButton = form.querySelector("button[type=submit]");
   const result = document.getElementById("result");
+  // Admins/Schedulers only: one more check before a booking is confirmed.
+  const confirmDialog = document.getElementById("confirm-dialog");
 
   // --- helpers --------------------------------------------------------------
 
@@ -196,7 +198,6 @@
   const dayPanel = document.getElementById("day-availability");
   const dayTitle = document.getElementById("day-availability-title");
   const dayCount = document.getElementById("day-availability-count");
-  const dayList = document.getElementById("day-availability-list");
 
   // Date -> "YYYY-MM-DD" in the browser's local time.
   function toDateStr(date) {
@@ -213,7 +214,7 @@
     const dateStr = toDateStr(date);
     dayTitle.textContent = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
     dayCount.textContent = "Checking…";
-    dayList.replaceChildren();
+    dayCount.className = "count";
     dayPanel.hidden = false;
     try {
       const { status, body } = await api(`${urls.dayAvailability}?${new URLSearchParams({ date: dateStr })}`);
@@ -222,13 +223,9 @@
         dayCount.textContent = "No vehicles are registered yet.";
         return;
       }
-      dayCount.textContent = `${body.available} of ${body.total} vehicle${body.total === 1 ? "" : "s"} available`;
+      // Count only: the total stays internal (it just sets the colour).
+      dayCount.textContent = `${body.available} vehicle${body.available === 1 ? "" : "s"} available`;
       dayCount.className = `count ${availabilityLevel(body.available, body.total)}`;
-      body.free_vehicles.forEach((v) => {
-        const li = document.createElement("li");
-        li.textContent = `${v.display_id} · ${v.plate_number} — ${v.name}`;
-        dayList.appendChild(li);
-      });
     } catch (err) {
       dayPanel.hidden = true;
       showRequestError(err);
@@ -313,7 +310,9 @@
         return;
       }
       const items = [`Request ${p.displayId}`, formatRange(info.event.start, info.event.end), `Status: ${p.status.toLowerCase()}`];
-      if (p.requester && !p.isOwn) items.push(`Requested by: ${p.requester}`);
+      if (p.requester && !p.isOwn) {
+        items.push(`Requested by: ${p.requesterName ? `${p.requesterName} (${p.requester})` : p.requester}`);
+      }
       if (p.purpose) items.push(`Purpose: ${p.purpose}`);
       showResult(p.isOwn || seesAll ? "ok" : "error", info.event.title, items);
       if (seesAll && p.status === "PENDING") appendLink(`Approve or reject ${p.displayId} →`, `${urls.review}#${p.displayId}`);
@@ -354,12 +353,30 @@
     }
   });
 
+  // Resolves true if the Admin/Scheduler confirms, false if they cancel
+  // (Cancel button, Esc, or closing the dialog). Cancel has the focus, so an
+  // accidental Enter doesn't book anything.
+  function askToConfirm() {
+    if (!confirmDialog) return Promise.resolve(true);
+    const option = vehicleSelect.options[vehicleSelect.selectedIndex];
+    document.getElementById("confirm-vehicle").textContent = option ? option.textContent : "";
+    document.getElementById("confirm-when").textContent =
+      formatRange(localToIso(startInput.value), localToIso(endInput.value));
+    document.getElementById("confirm-purpose").textContent = purposeInput.value.trim();
+    confirmDialog.returnValue = "cancel";
+    return new Promise((resolve) => {
+      confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "confirm"), { once: true });
+      confirmDialog.showModal();
+    });
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearErrors();
     const errors = clientValidate();
     if (!purposeInput.value.trim()) errors.purpose = ["Purpose is required."];
     if (Object.keys(errors).length) return showFieldErrors(errors);
+    if (!(await askToConfirm())) return;
 
     setBusy(true);
     try {
@@ -372,7 +389,16 @@
           purpose: purposeInput.value.trim(),
         }),
       });
-      if (status === 201) {
+      if (status === 201 && body.status === "APPROVED") {
+        showResult("ok", `Reservation ${body.display_id} confirmed.`, [
+          `${body.vehicle.plate_number} — ${body.vehicle.name}`,
+          formatRange(body.start_time, body.end_time),
+        ]);
+        appendLink("View it in My requests →", `${urls.myRequests}#${body.display_id}`);
+        form.reset();
+        calendar.unselect();
+        calendar.refetchEvents();
+      } else if (status === 201) {
         showResult("ok", `Request ${body.display_id} submitted — status: ${body.status.toLowerCase()}.`, [
           `${body.vehicle.plate_number} — ${body.vehicle.name}`,
           formatRange(body.start_time, body.end_time),

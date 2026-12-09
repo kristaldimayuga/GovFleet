@@ -23,6 +23,8 @@ from accounts.services.account_service import is_staff_role
 from ..models import Vehicle
 from ..services import (
     InvalidStatusTransition,
+    ReportService,
+    NotificationService,
     ReservationNotFound,
     ReservationValidationError,
     ReservationWorkflowService,
@@ -35,14 +37,19 @@ from .serializers import (
     CalendarQuerySerializer,
     ConflictSerializer,
     DayQuerySerializer,
+    MarkNotificationsReadSerializer,
     MyReservationSerializer,
+    NotificationSerializer,
     RejectSerializer,
     ReservationCreateSerializer,
+    ReservationReviewQuerySerializer,
     ReservationSerializer,
     ReviewQuerySerializer,
     ReviewSerializer,
     StaffConflictSerializer,
     TimeRangeSerializer,
+    TripTicketSerializer,
+    UtilizationQuerySerializer,
     VehicleRequestApproveSerializer,
     VehicleRequestCreateSerializer,
     VehicleRequestReviewSerializer,
@@ -110,7 +117,11 @@ class VehicleAvailabilityView(APIView):
 
 
 class ReservationCreateView(APIView):
-    """POST /api/reservations/ — submit a reservation request (F-01).
+    """POST /api/reservations/ — book a vehicle (F-01).
+
+    Users submit a request (201, status PENDING) for a Scheduler to review.
+    Admins and Schedulers confirm the booking directly (201, status APPROVED):
+    they are the ones who approve, so their own bookings skip the queue.
 
     Rate-limited per user (429 Too Many Requests) to stop request flooding.
     """
@@ -122,18 +133,24 @@ class ReservationCreateView(APIView):
         payload = ReservationCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
+        fields = {
+            "vehicle_id": data["vehicle"].pk,
+            "start_time": data["start_time"],
+            "end_time": data["end_time"],
+            "purpose": data["purpose"],
+        }
         try:
-            reservation = VehicleReservationService.create_reservation(
-                requester=request.user,
-                vehicle_id=data["vehicle"].pk,
-                start_time=data["start_time"],
-                end_time=data["end_time"],
-                purpose=data["purpose"],
-            )
+            if is_staff_role(request.user):
+                reservation = ReservationWorkflowService.create_confirmed(booker=request.user, **fields)
+            else:
+                reservation = VehicleReservationService.create_reservation(requester=request.user, **fields)
         except ReservationValidationError as exc:
             return _validation_error_response(exc)
         except VehicleUnavailableError as exc:
             return _conflict_response(exc, request.user)
+        except InvalidStatusTransition as exc:
+            # The start time passed between the request's checks and approval.
+            return Response({"detail": exc.message, "code": "invalid_status"}, status=status.HTTP_409_CONFLICT)
 
         return Response(ReservationSerializer(reservation).data, status=status.HTTP_201_CREATED)
 
@@ -185,7 +202,7 @@ class MyReservationsView(APIView):
 
 
 class ReviewQueueView(APIView):
-    """GET /api/reservations/review/?status=PENDING|APPROVED|REJECTED|CANCELLED|ALL
+    """GET /api/reservations/review/?status=PENDING|APPROVED|ONGOING|COMPLETED|REJECTED|CANCELLED|EXPIRED|ALL
 
     Admin/Scheduler only (403 otherwise).
     """
@@ -193,7 +210,7 @@ class ReviewQueueView(APIView):
     permission_classes = [IsStaffRole]
 
     def get(self, request):
-        query = ReviewQuerySerializer(data=request.query_params)
+        query = ReservationReviewQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         reservations = ReservationWorkflowService.review_queue(query.validated_data["status"])
         return Response(ReviewSerializer(reservations, many=True).data)
@@ -346,3 +363,67 @@ class DayAvailabilityView(APIView):
         return Response(
             {**day_summary(result), "free_vehicles": VehicleSerializer(result.free_vehicles, many=True).data}
         )
+
+
+class NotificationListView(APIView):
+    """GET /api/notifications/ — the caller's newest notifications.
+
+    {"unread": <count>, "results": [...]}. Every signed-in user; only ever
+    their own notifications.
+    """
+
+    def get(self, request):
+        return Response(
+            {
+                "unread": NotificationService.unread_count(request.user),
+                "results": NotificationSerializer(NotificationService.recent(request.user), many=True).data,
+            }
+        )
+
+
+class MarkNotificationsReadView(APIView):
+    """POST /api/notifications/read/ {"ids": [..]} — mark those as read;
+    with no IDs, mark all of the caller's notifications as read.
+
+    IDs that aren't the caller's are ignored. Returns the new unread count.
+    """
+
+    def post(self, request):
+        payload = MarkNotificationsReadSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        marked = NotificationService.mark_read(request.user, payload.validated_data.get("ids"))
+        return Response({"marked": marked, "unread": NotificationService.unread_count(request.user)})
+
+
+class TripTicketView(APIView):
+    """GET /api/reservations/<id>/ticket/ — data for a trip ticket PDF.
+
+    Approved, ongoing or completed trips (409 otherwise). Users: their own
+    trips only (404 for anyone else's). Admins/Schedulers: any trip, and
+    their copy names who approved it.
+    """
+
+    def get(self, request, reservation_id):
+        try:
+            reservation = ReportService.trip_ticket(reservation_id=reservation_id, viewer=request.user)
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        context = {"show_reviewer": is_staff_role(request.user)}
+        return Response(TripTicketSerializer(reservation, context=context).data)
+
+
+class UtilizationReportView(APIView):
+    """GET /api/reports/utilization/?start=YYYY-MM-DD&end=YYYY-MM-DD (both
+    included, at most 366 days) — per-vehicle trips and booked hours.
+    Admin/Scheduler only (403 otherwise)."""
+
+    permission_classes = [IsStaffRole]
+
+    def get(self, request):
+        query = UtilizationQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        try:
+            report = ReportService.utilization(query.validated_data["start"], query.validated_data["end"])
+        except ReservationValidationError as exc:
+            return _validation_error_response(exc)
+        return Response(report)

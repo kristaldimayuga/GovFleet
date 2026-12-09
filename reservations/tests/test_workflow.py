@@ -333,3 +333,118 @@ def test_calendar_shows_pending_requests_marked_pending(api_client, pending, slo
     (event,) = api_client.get(reverse("api:calendar-events"), params).data
     assert event["title"].endswith("(pending)")
     assert event["extendedProps"]["displayId"] == pending.display_id
+
+
+# --- Admins/Schedulers confirm their own bookings directly --------------------------
+
+CREATE_URL = reverse("api:reservation-create")
+
+
+def booking(vehicle, start, end, purpose="Inspection"):
+    return {"vehicle": vehicle.pk, "start_time": start.isoformat(), "end_time": end.isoformat(), "purpose": purpose}
+
+
+@pytest.mark.parametrize("staff", ["admin_user", "scheduler_user"])
+def test_staff_bookings_are_approved_right_away(request, client_for, vehicle, slot, staff):
+    booker = request.getfixturevalue(staff)
+    response = client_for(booker).post(CREATE_URL, booking(vehicle, *slot), format="json")
+    assert response.status_code == 201 and response.data["status"] == "APPROVED"
+    reservation = Reservation.objects.get(pk=response.data["id"])
+    assert reservation.requester == booker and reservation.reviewed_by == booker
+    assert not reservation.notifications.exists()  # nobody to tell: they booked it themselves
+
+
+def test_user_bookings_still_wait_for_review(api_client, vehicle, slot):
+    response = api_client.post(CREATE_URL, booking(vehicle, *slot), format="json")
+    assert response.status_code == 201 and response.data["status"] == "PENDING"
+
+
+def test_staff_booking_on_an_approved_slot_creates_nothing(client_for, scheduler_user, admin_user, vehicle, slot):
+    client_for(admin_user).post(CREATE_URL, booking(vehicle, *slot), format="json")
+    response = client_for(scheduler_user).post(CREATE_URL, booking(vehicle, *slot), format="json")
+    assert response.status_code == 409
+    assert Reservation.objects.count() == 1
+
+
+def test_staff_booking_leaves_competing_user_requests_pending(client_for, admin_user, pending, vehicle, slot):
+    response = client_for(admin_user).post(CREATE_URL, booking(vehicle, *slot), format="json")
+    assert response.status_code == 201 and response.data["status"] == "APPROVED"
+    pending.refresh_from_db()
+    assert pending.status == Status.PENDING  # can't be approved now; reviewed on the Requests page
+
+
+def test_create_confirmed_rolls_back_if_approval_fails(admin_user, vehicle, slot, monkeypatch):
+    def refuse(**kwargs):
+        raise VehicleUnavailableError("taken")
+
+    monkeypatch.setattr(ReservationWorkflowService, "approve", refuse)
+    with pytest.raises(VehicleUnavailableError):
+        ReservationWorkflowService.create_confirmed(
+            booker=admin_user, vehicle_id=vehicle.pk, start_time=slot[0], end_time=slot[1], purpose="x"
+        )
+    assert not Reservation.objects.exists()
+
+
+def test_calendar_page_button_and_confirmation_by_role(user, scheduler_user):
+    from django.test import Client
+
+    def page(u):
+        c = Client()
+        c.force_login(u)
+        return c.get(reverse("reservations:calendar")).content.decode()
+
+    staff_page, user_page = page(scheduler_user), page(user)
+    assert "Confirm Reservation" in staff_page and 'id="confirm-dialog"' in staff_page
+    assert "Submit request" not in staff_page
+    assert "Submit request" in user_page
+    assert "Confirm Reservation" not in user_page and "confirm-dialog" not in user_page
+
+
+# --- Names: staff see requesters, requesters never see reviewers ------------------------
+
+@pytest.fixture
+def named(user, scheduler_user):
+    user.first_name, user.last_name = "Juan", "Dela Cruz"
+    user.save()
+    scheduler_user.first_name, scheduler_user.last_name = "Pedro", "Santos"
+    scheduler_user.save()
+    return user, scheduler_user
+
+
+def test_staff_see_requester_names(client_for, named, pending, scheduler_user):
+    (row,) = client_for(scheduler_user).get(REVIEW_URL).data
+    assert row["requester_name"] == "Juan Dela Cruz" and row["requester"] == "juandelacruz@dict.gov.ph"
+
+
+def test_requester_name_is_blank_until_set(client_for, pending, scheduler_user):
+    (row,) = client_for(scheduler_user).get(REVIEW_URL).data
+    assert row["requester_name"] == ""
+
+
+def test_staff_conflicts_and_calendar_show_requester_names(client_for, named, pending, admin_user, scheduler_user, vehicle, slot):
+    ReservationWorkflowService.approve(reservation_id=pending.pk, reviewer=admin_user)
+    other = client_for(scheduler_user).post(CREATE_URL, booking(vehicle, *slot), format="json")
+    assert other.status_code == 409 and other.data["conflicts"]
+    start, end = slot
+    params = {"start": (start - timedelta(days=1)).isoformat(), "end": (end + timedelta(days=1)).isoformat()}
+    (event,) = client_for(scheduler_user).get(reverse("api:calendar-events"), params).data
+    assert event["extendedProps"]["requesterName"] == "Juan Dela Cruz"
+    assert "Juan Dela Cruz" in event["title"]
+
+
+def test_requesters_never_see_the_reviewers_name(api_client, named, pending, scheduler_user, vehicle, slot):
+    """Approved or rejected by Pedro Santos: nothing the user receives names him."""
+    ReservationWorkflowService.reject(reservation_id=pending.pk, reviewer=scheduler_user, reason="Vehicle in use")
+    start, end = slot
+    later = request(named[0], vehicle, end, end + timedelta(hours=2))
+    ReservationWorkflowService.approve(reservation_id=later.pk, reviewer=scheduler_user)
+    params = {"start": (start - timedelta(days=1)).isoformat(), "end": (end + timedelta(days=1)).isoformat()}
+    responses = [
+        api_client.get(MINE_URL),
+        api_client.get(reverse("api:notifications")),
+        api_client.get(reverse("api:calendar-events"), params),
+    ]
+    for response in responses:
+        body = response.content.decode()
+        assert response.status_code == 200
+        assert "Pedro" not in body and "Santos" not in body and "pedrosantos" not in body

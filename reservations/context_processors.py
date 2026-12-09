@@ -12,8 +12,9 @@ logger = logging.getLogger("govfleet")
 
 
 def navigation(request):
-    """`can_review` / `pending_review_count` for the Requests badge, and
-    `is_admin` / `pending_vehicle_request_count` for the Vehicle requests badge.
+    """`can_review` / `pending_review_count` for the Requests badge,
+    `is_admin` / `pending_vehicle_request_count` for the Vehicle requests badge,
+    and `unread_notification_count` for the bell.
 
     All are lazy: nothing touches the database unless a template uses them,
     and a database error just hides the badge (the 503 handling elsewhere
@@ -54,9 +55,21 @@ def navigation(request):
             logger.warning("Could not count pending vehicle requests for the navigation badge.")
             return 0
 
+    def unread_notification_count():
+        if not request.user.is_authenticated:
+            return 0
+        from .services import NotificationService
+
+        try:
+            return NotificationService.unread_count(request.user)
+        except DatabaseError:
+            logger.warning("Could not count unread notifications for the bell.")
+            return 0
+
     return {
         "can_review": SimpleLazyObject(can_review),
         "pending_review_count": SimpleLazyObject(pending_count),
         "is_admin": SimpleLazyObject(is_admin),
         "pending_vehicle_request_count": SimpleLazyObject(pending_vehicle_request_count),
+        "unread_notification_count": SimpleLazyObject(unread_notification_count),
     }

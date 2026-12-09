@@ -27,17 +27,32 @@ from .exceptions import (
     ReservationValidationError,
     VehicleUnavailableError,
 )
+from .notification_service import NotificationService
 from .reservation_service import OVERLAP_CONSTRAINT, VehicleReservationService, _violated_constraint
 
 Status = Reservation.Status
 MAX_REASON_LENGTH = 500
 CANCELLABLE_STATUSES = (Status.PENDING, Status.APPROVED)
-REVIEW_FILTERS = ("PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL")
+REVIEW_FILTERS = ("PENDING", "APPROVED", "ONGOING", "COMPLETED", "REJECTED", "CANCELLED", "EXPIRED", "ALL")
 LIST_LIMIT = 200
 
 
 class ReservationWorkflowService:
     # --- Commands -----------------------------------------------------------
+
+    @classmethod
+    def create_confirmed(cls, *, booker, vehicle_id, start_time, end_time, purpose):
+        """An Admin or Scheduler books a vehicle directly: create the
+        reservation and approve it in one transaction, so it is either a
+        confirmed (approved) trip or nothing at all. The same rules apply as
+        for any request plus approval (time range, vehicle free, no clash).
+        Who may call this is enforced by the HTTP layer.
+        """
+        with transaction.atomic():
+            reservation = VehicleReservationService.create_reservation(
+                requester=booker, vehicle_id=vehicle_id, start_time=start_time, end_time=end_time, purpose=purpose
+            )
+            return cls.approve(reservation_id=reservation.pk, reviewer=booker)
 
     @classmethod
     def approve(cls, *, reservation_id, reviewer):
@@ -77,6 +92,7 @@ class ReservationWorkflowService:
                         "This vehicle is already approved for another request at this time."
                     ) from exc
                 raise
+            NotificationService.notify_reservation_decided(reservation)
             return reservation
 
     @classmethod
@@ -99,6 +115,7 @@ class ReservationWorkflowService:
             reservation.reviewed_at = timezone.now()
             reservation.rejection_reason = reason
             reservation.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
+            NotificationService.notify_reservation_decided(reservation)
             return reservation
 
     @classmethod

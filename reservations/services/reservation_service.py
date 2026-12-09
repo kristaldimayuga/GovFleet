@@ -75,13 +75,13 @@ class VehicleReservationService:
 
     @staticmethod
     def calendar_reservations(range_start, range_end, vehicle_id=None, requester=None):
-        """Pending, approved and ongoing reservations in a calendar window.
+        """Pending, approved, ongoing and completed reservations in a calendar window.
 
         `requester` limits the result to one user's own reservations (the
         caller decides this from the viewer's role).
         """
         qs = Reservation.objects.select_related("vehicle", "requester").filter(
-            status__in=Reservation.ACTIVE_STATUSES,
+            status__in=Reservation.CALENDAR_STATUSES,
             start_time__lt=range_end,
             end_time__gt=range_start,
         )
