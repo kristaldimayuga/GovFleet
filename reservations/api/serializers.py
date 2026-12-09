@@ -1,9 +1,10 @@
 """Input parsing / output shaping only. Business rules live in services/."""
 
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import serializers
 
-from ..models import Reservation, Vehicle, VehicleRequest
+from ..models import Notification, Reservation, Vehicle, VehicleRequest
 
 
 class VehicleSerializer(serializers.ModelSerializer):
@@ -242,3 +243,77 @@ def to_calendar_event(reservation, viewer, *, show_details):
     if show_details:
         event["extendedProps"]["requester"] = reservation.requester.email
     return event
+
+
+# --- Notifications -------------------------------------------------------------------
+
+_NOTIFICATION_DECISIONS = {
+    Notification.Kind.RESERVATION_APPROVED: "APPROVED",
+    Notification.Kind.RESERVATION_REJECTED: "REJECTED",
+    Notification.Kind.VEHICLE_REQUEST_APPROVED: "APPROVED",
+    Notification.Kind.VEHICLE_REQUEST_REJECTED: "REJECTED",
+}
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    """One bell-menu entry, shown only to its recipient.
+
+    `decision` is what happened when the notification was sent (APPROVED or
+    REJECTED); `subject` describes the request it is about, with its current
+    status. The reviewer's identity is not included, as on My requests.
+    """
+
+    decision = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    is_read = serializers.BooleanField(read_only=True)
+    link = serializers.SerializerMethodField()
+    subject = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Notification
+        fields = ["id", "kind", "decision", "title", "is_read", "created_at", "link", "subject"]
+
+    def get_decision(self, obj):
+        return _NOTIFICATION_DECISIONS[obj.kind]
+
+    def get_title(self, obj):
+        verb = "approved" if self.get_decision(obj) == "APPROVED" else "rejected"
+        if obj.reservation_id:
+            return f"Your request {obj.reservation.display_id} was {verb}"
+        return f"Your vehicle request {obj.vehicle_request.display_id} was {verb}"
+
+    def get_link(self, obj):
+        if obj.reservation_id:
+            return f"{reverse('reservations:my-requests')}#{obj.reservation.display_id}"
+        return f"{reverse('reservations:request-vehicle')}#{obj.vehicle_request.display_id}"
+
+    def get_subject(self, obj):
+        if obj.reservation_id:
+            r = obj.reservation
+            return {
+                "type": "reservation",
+                "display_id": r.display_id,
+                "status": r.status,
+                "vehicle": VehicleSerializer(r.vehicle).data,
+                "start_time": serializers.DateTimeField().to_representation(r.start_time),
+                "end_time": serializers.DateTimeField().to_representation(r.end_time),
+                "rejection_reason": r.rejection_reason,
+            }
+        v = obj.vehicle_request
+        return {
+            "type": "vehicle_request",
+            "display_id": v.display_id,
+            "status": v.status,
+            "vehicle_type": v.vehicle_type,
+            "capacity": v.capacity,
+            "fulfilled_by": VehicleSerializer(v.fulfilled_by).data if v.fulfilled_by_id else None,
+            "rejection_reason": v.rejection_reason,
+        }
+
+
+class MarkNotificationsReadSerializer(serializers.Serializer):
+    """{"ids": [1, 2]} marks those; {} or {"ids": null} marks all as read."""
+
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, allow_null=True, max_length=100
+    )

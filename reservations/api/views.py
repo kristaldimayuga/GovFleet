@@ -23,6 +23,7 @@ from accounts.services.account_service import is_staff_role
 from ..models import Vehicle
 from ..services import (
     InvalidStatusTransition,
+    NotificationService,
     ReservationNotFound,
     ReservationValidationError,
     ReservationWorkflowService,
@@ -35,7 +36,9 @@ from .serializers import (
     CalendarQuerySerializer,
     ConflictSerializer,
     DayQuerySerializer,
+    MarkNotificationsReadSerializer,
     MyReservationSerializer,
+    NotificationSerializer,
     RejectSerializer,
     ReservationCreateSerializer,
     ReservationSerializer,
@@ -346,3 +349,33 @@ class DayAvailabilityView(APIView):
         return Response(
             {**day_summary(result), "free_vehicles": VehicleSerializer(result.free_vehicles, many=True).data}
         )
+
+
+class NotificationListView(APIView):
+    """GET /api/notifications/ — the caller's newest notifications.
+
+    {"unread": <count>, "results": [...]}. Every signed-in user; only ever
+    their own notifications.
+    """
+
+    def get(self, request):
+        return Response(
+            {
+                "unread": NotificationService.unread_count(request.user),
+                "results": NotificationSerializer(NotificationService.recent(request.user), many=True).data,
+            }
+        )
+
+
+class MarkNotificationsReadView(APIView):
+    """POST /api/notifications/read/ {"ids": [..]} — mark those as read;
+    with no IDs, mark all of the caller's notifications as read.
+
+    IDs that aren't the caller's are ignored. Returns the new unread count.
+    """
+
+    def post(self, request):
+        payload = MarkNotificationsReadSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        marked = NotificationService.mark_read(request.user, payload.validated_data.get("ids"))
+        return Response({"marked": marked, "unread": NotificationService.unread_count(request.user)})

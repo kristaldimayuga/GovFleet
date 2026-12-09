@@ -16,6 +16,7 @@ GovFleet is a centralized, web-based vehicle reservation and dispatch system for
 | — | Firebase Authentication + RBAC (Admin / Scheduler / User) | ✅ Implemented & tested |
 | — | Request approval: Approve / Reject (with reason), My requests, Cancel | ✅ Implemented & tested ([QA round 1](docs/Phase-2-QA-round-1.md)) |
 | — | Vehicle requests: users ask Admins to add a new vehicle; Admins register it | ✅ Implemented & tested ([details](docs/Vehicle-requests.md)) |
+| — | Notifications: a bell menu tells users when their requests are approved or rejected | ✅ Implemented & tested |
 | — | Driver assignment | Planned |
 | — | Celery background status updates & reminders | Planned |
 | — | jsPDF trip tickets & utilization reports | Planned |
@@ -116,6 +117,7 @@ PENDING ──approve──► APPROVED        (Admin/Scheduler; vehicle must be
 - Several people can request the same vehicle and time. Pending requests don't hold the vehicle; only an **approved** trip does.
 - Once one request is approved, the others for that vehicle and time stay pending but can't be approved (409). The Requests page marks them, and the Scheduler rejects them with a reason.
 - Admins and Schedulers review on the **Requests** page (the badge shows how many are pending). Admins can also use the *Approve* / *Reject* actions in *Admin → Reservations*; the status itself can't be edited there.
+- **Notifications:** when a request or vehicle request is approved or rejected, the requester gets a notification in the bell menu (top right of every page), with the vehicle, time and any rejection reason, and a link to the request. The badge shows how many are unread; opening the menu marks them as read. Cancelling your own request, or a Scheduler/Admin deciding their own request, sends nothing.
 - Requests and vehicles are shown as `RES-001` and `VEH-001`. These are display IDs; the database keys are plain numbers.
 
 Matching the Admin email pattern is never enough on its own: the address must also be verified and approved.
@@ -162,6 +164,8 @@ Users never receive other people's reservations, booking times or conflict detai
 | GET | `/api/vehicle-requests/review/?status=...` | Admin: vehicle requests to review |
 | POST | `/api/vehicle-requests/<id>/approve/` | Admin: register the new vehicle `{"plate_number", "name", "vehicle_type", "capacity"}` and approve |
 | POST | `/api/vehicle-requests/<id>/reject/` | Admin: reject, `{"reason": "..."}` |
+| GET | `/api/notifications/` | Your newest notifications (20) and unread count, `{"unread", "results"}` |
+| POST | `/api/notifications/read/` | Mark your notifications as read: `{"ids": [..]}`, or `{}` for all; returns the new unread count |
 | GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed of pending/approved/ongoing trips (Users: own only; Admin/Scheduler: everyone's, with requester) |
 | GET | `/api/availability/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Free vehicles per day, `[{date, total, available}]`; only approved trips take a vehicle (end exclusive, max 62 days) |
 | GET | `/api/availability/day/?date=YYYY-MM-DD` | One day's count plus the vehicles still free |

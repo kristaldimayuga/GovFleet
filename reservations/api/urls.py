@@ -51,6 +51,8 @@ urlpatterns = [
         views.CancelVehicleRequestView.as_view(),
         name="vehicle-request-cancel",
     ),
+    path("notifications/", views.NotificationListView.as_view(), name="notifications"),
+    path("notifications/read/", views.MarkNotificationsReadView.as_view(), name="notifications-read"),
     path("calendar/events/", views.CalendarEventsView.as_view(), name="calendar-events"),
     path("availability/", views.DailyAvailabilityView.as_view(), name="daily-availability"),
     path("availability/day/", views.DayAvailabilityView.as_view(), name="day-availability"),

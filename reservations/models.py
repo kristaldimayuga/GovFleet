@@ -178,3 +178,59 @@ class VehicleRequest(models.Model):
     def display_id(self):
         """Human-friendly ID, e.g. VRQ-007. Display only; the key stays numeric."""
         return format_display_id("VRQ", self.pk)
+
+
+class Notification(models.Model):
+    """An in-app message telling a requester that a decision was made on one
+    of their requests (approved or rejected). Shown in the bell menu.
+
+    Created by the workflow services in the same transaction as the decision,
+    so a decision and its notification are saved together or not at all.
+    Each notification is about exactly one reservation or vehicle request.
+    """
+
+    class Kind(models.TextChoices):
+        RESERVATION_APPROVED = "RESERVATION_APPROVED", "Reservation approved"
+        RESERVATION_REJECTED = "RESERVATION_REJECTED", "Reservation rejected"
+        VEHICLE_REQUEST_APPROVED = "VEHICLE_REQUEST_APPROVED", "Vehicle request approved"
+        VEHICLE_REQUEST_REJECTED = "VEHICLE_REQUEST_REJECTED", "Vehicle request rejected"
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    kind = models.CharField(max_length=30, choices=Kind.choices)
+    reservation = models.ForeignKey(
+        Reservation, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
+    )
+    vehicle_request = models.ForeignKey(
+        VehicleRequest, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
+    )
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["recipient", "-created_at"], name="notif_recipient_recent_idx"),
+            # Unread count for the bell badge.
+            models.Index(
+                fields=["recipient"], condition=Q(read_at__isnull=True), name="notif_recipient_unread_idx"
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(reservation__isnull=False, vehicle_request__isnull=True)
+                    | Q(reservation__isnull=True, vehicle_request__isnull=False)
+                ),
+                name="notification_about_exactly_one_request",
+            ),
+        ]
+
+    def __str__(self):
+        subject = self.reservation or self.vehicle_request
+        return f"{self.get_kind_display()}: {subject.display_id if subject else '?'} → {self.recipient}"
+
+    @property
+    def is_read(self):
+        return self.read_at is not None

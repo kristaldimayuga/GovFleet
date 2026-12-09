@@ -27,6 +27,7 @@ from .exceptions import (
     ReservationValidationError,
     VehicleUnavailableError,
 )
+from .notification_service import NotificationService
 from .reservation_service import OVERLAP_CONSTRAINT, VehicleReservationService, _violated_constraint
 
 Status = Reservation.Status
@@ -77,6 +78,7 @@ class ReservationWorkflowService:
                         "This vehicle is already approved for another request at this time."
                     ) from exc
                 raise
+            NotificationService.notify_reservation_decided(reservation)
             return reservation
 
     @classmethod
@@ -99,6 +101,7 @@ class ReservationWorkflowService:
             reservation.reviewed_at = timezone.now()
             reservation.rejection_reason = reason
             reservation.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
+            NotificationService.notify_reservation_decided(reservation)
             return reservation
 
     @classmethod

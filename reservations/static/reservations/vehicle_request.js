@@ -98,6 +98,13 @@
         )),
       ));
     });
+    // A link from a notification (…/request-vehicle/#VRQ-007) highlights that request.
+    const target = window.location.hash && document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+    if (target) {
+      target.classList.add("highlight");
+      target.scrollIntoView({ block: "center" });
+      history.replaceState(null, "", window.location.pathname);
+    }
   }
 
   async function load() {

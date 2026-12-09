@@ -189,3 +189,34 @@ button.reject, button.danger { color: var(--rejected); border-color: var(--rejec
 @media (max-width: 560px) { .form-row { grid-template-columns: 1fr; } }
 .register-form { margin-top: 0.5rem; display: grid; gap: 0.1rem; min-width: 240px; }
 .register-form label { margin-top: 0.4rem; }
+
+/* --- Notifications (bell menu) --------------------------------------------- */
+.notifications { position: relative; }
+.bell { position: relative; display: inline-flex; align-items: center; padding: 0.35rem; border: none; border-radius: 6px; background: none; color: var(--text); }
+.bell:hover, .bell[aria-expanded="true"] { background: var(--bg); }
+.bell .badge { position: absolute; top: -0.2rem; right: -0.35rem; background: var(--rejected); }
+.bell .badge[hidden] { display: none; }
+.notifications-panel {
+  position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 1000;
+  width: min(380px, calc(100vw - 2rem)); max-height: 70vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15); color: var(--text);
+}
+.notifications-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 0.7rem 0.9rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+.notifications-head .link-button { font-size: 0.85rem; }
+.notifications-head .link-button:disabled { color: var(--muted); cursor: default; opacity: 1; }
+.notifications-list { list-style: none; margin: 0; padding: 0; }
+.notification { position: relative; border-bottom: 1px solid var(--border); }
+.notification:last-child { border-bottom: none; }
+.notification.unread { background: #eff6ff; }
+.notification.unread::before { content: ""; position: absolute; left: 0.35rem; top: 1.05rem; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--primary); }
+.notification-link { display: grid; gap: 0.15rem; padding: 0.7rem 0.9rem 0.7rem 1.3rem; color: inherit; text-decoration: none; font-size: 0.875rem; }
+.notification-link:hover, .notification-link:focus-visible { background: var(--bg); }
+.notification-link .status-pill { justify-self: start; }
+.notification-title { font-weight: 600; }
+.notification-detail { color: var(--muted); }
+.notification-reason { color: var(--err-text); }
+.notification-time { color: var(--muted); font-size: 0.75rem; }
+.notifications-empty { margin: 0; padding: 1.25rem 0.9rem; color: var(--muted); font-size: 0.875rem; text-align: center; }
+.notifications-empty[hidden] { display: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
