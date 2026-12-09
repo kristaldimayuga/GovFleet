@@ -3,6 +3,12 @@
 {% block title %}Reserve a Vehicle · GovFleet{% endblock %}
 
 {% block content %}
+<div class="page-head page-hero">
+  <div>
+    <h1>{% if sees_all %}Vehicle Reservation{% else %}Vehicle Reservation Request{% endif %}</h1>
+    <p class="page-sub">{% if sees_all %}Showing everyone's reservations.{% else %}Showing your reservations and the number of free vehicles per day.{% endif %}</p>
+  </div>
+</div>
 <div class="layout"
      id="app"
      data-vehicles-url="{% url 'api:vehicle-list' %}"
@@ -17,8 +23,26 @@
      data-sees-all="{{ sees_all|yesno:'true,false' }}"
      data-max-advance-seconds="{{ max_advance_seconds }}">
 
-  <aside class="card">
-    <h1>{% if sees_all %}Vehicle Reservation{% else %}Vehicle Reservation Request{% endif %}</h1>
+  <section class="card calendar-card">
+    <div class="calendar-toolbar">
+      <label for="vehicle-filter" class="visually-hidden">Show reservations for</label>
+      <select id="vehicle-filter">
+        <option value="">All vehicles</option>
+      </select>
+    </div>
+    <div id="calendar"></div>
+    <ul class="legend" aria-label="Reservation status">
+      <li class="legend-title">Reservation status</li>
+      <li><span class="dot status-approved"></span>Approved</li>
+      <li><span class="dot status-pending"></span>Pending</li>
+      <li><span class="dot status-ongoing"></span>Ongoing</li>
+      <li><span class="dot status-completed"></span>Completed</li>
+    </ul>
+  </section>
+
+  <aside class="card form-panel">
+    <p class="eyebrow">{% if sees_all %}New reservation{% else %}New request{% endif %}</p>
+    <h2 class="panel-title">Reservation details</h2>
 
     <section id="day-availability" class="day-availability" aria-live="polite" hidden>
       <h2 id="day-availability-title"></h2>
@@ -70,17 +94,6 @@
 
     <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
   </aside>
-
-  <section class="card calendar-card">
-    <div class="calendar-toolbar">
-      <span class="scope-note">{% if sees_all %}Showing everyone's reservations.{% else %}Showing your reservations and the number of free vehicles per day.{% endif %}</span>
-      <label for="vehicle-filter">Show reservations for</label>
-      <select id="vehicle-filter">
-        <option value="">All vehicles</option>
-      </select>
-    </div>
-    <div id="calendar"></div>
-  </section>
 </div>
 {% endblock %}
 

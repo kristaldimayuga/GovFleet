@@ -9,12 +9,36 @@
 </script>
 {% endblock %}
 
+{% block body_class %}auth-page{% endblock %}
+{% block public_header %}{% endblock %}
+{% block main_class %}auth-main{% endblock %}
+
 {% block content %}
-<section class="card narrow" id="auth"
+<div class="auth-split">
+<aside class="auth-hero" aria-hidden="true">
+  <div class="brand">
+    <span class="brand-mark">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/></svg>
+    </span>
+    <span class="brand-text"><strong>GovFleet</strong><small>Vehicle Management</small></span>
+  </div>
+  <div class="auth-hero-copy">
+    <p class="eyebrow eyebrow-accent">Government fleet services</p>
+    <p class="auth-hero-title">Move public service forward.</p>
+    <p class="auth-hero-text">A secure, centralized platform for vehicle reservations and approvals.</p>
+    <p class="auth-hero-note">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      Authorized personnel access only
+    </p>
+  </div>
+  <p class="auth-hero-foot">Republic of the Philippines · Government Fleet Services</p>
+</aside>
+<section class="auth-panel" id="auth"
          data-session-url="{% url 'session-login' %}"
          data-next="{{ next_url }}"
          data-app-url="{% static 'reservations/vendor/firebase-13.2.0/firebase-app.js' %}"
          data-auth-url="{% static 'reservations/vendor/firebase-13.2.0/firebase-auth.js' %}">
+  <p class="eyebrow">Welcome back</p>
   <h1>Sign in to GovFleet</h1>
   <p class="hint">Use your agency email, e.g. <strong>juandelacruz@dict.gov.ph</strong>.</p>
 
@@ -71,6 +95,7 @@
 
   <div id="auth-result" class="alert" role="status" aria-live="polite" hidden></div>
 </section>
+</div>
 {{ firebase_config|json_script:"firebase-config" }}
 {% endblock %}
 

@@ -7,24 +7,56 @@
   <link rel="stylesheet" href="{% static 'reservations/govfleet.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body data-login-url="{% url 'login' %}">
-  <header class="topbar">
-    <a class="brand" href="/">GovFleet</a>
-    {% if user.is_authenticated %}
-      <nav class="nav" aria-label="Main">
-        <a href="{% url 'reservations:calendar' %}"{% if request.resolver_match.url_name == 'calendar' %} aria-current="page"{% endif %}>Calendar</a>
-        <a href="{% url 'reservations:my-requests' %}"{% if request.resolver_match.url_name == 'my-requests' %} aria-current="page"{% endif %}>My requests</a>
-        <a href="{% url 'reservations:request-vehicle' %}"{% if request.resolver_match.url_name == 'request-vehicle' %} aria-current="page"{% endif %}>Request a vehicle</a>
-        {% if can_review %}
-          <a href="{% url 'reservations:review' %}"{% if request.resolver_match.url_name == 'review' %} aria-current="page"{% endif %}>Requests{% if pending_review_count %} <span class="badge" title="Pending requests">{{ pending_review_count }}</span>{% endif %}</a>
-        {% endif %}
-        {% if can_review %}
-          <a href="{% url 'reservations:reports' %}"{% if request.resolver_match.url_name == 'reports' %} aria-current="page"{% endif %}>Reports</a>
-        {% endif %}
-        {% if is_admin %}
-          <a href="{% url 'reservations:vehicle-requests' %}"{% if request.resolver_match.url_name == 'vehicle-requests' %} aria-current="page"{% endif %}>Vehicle requests{% if pending_vehicle_request_count %} <span class="badge" title="Pending vehicle requests">{{ pending_vehicle_request_count }}</span>{% endif %}</a>
-        {% endif %}
-      </nav>
+<body data-login-url="{% url 'login' %}" class="{% if user.is_authenticated %}has-shell{% endif %} {% block body_class %}{% endblock %}">
+{% with page=request.resolver_match.url_name %}
+{% if user.is_authenticated %}
+<div class="app-shell">
+  <aside class="sidebar" aria-label="GovFleet">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/><circle cx="7.5" cy="15" r=".5"/><circle cx="16.5" cy="15" r=".5"/></svg>
+      </span>
+      <span class="brand-text"><strong>GovFleet</strong><small>Vehicle Management</small></span>
+    </a>
+
+    <nav class="nav" aria-label="Main">
+      <p class="nav-heading">Workspace</p>
+      <a href="{% url 'reservations:calendar' %}"{% if page == 'calendar' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Calendar</span></a>
+      <a href="{% url 'reservations:my-requests' %}"{% if page == 'my-requests' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+        <span>My requests</span></a>
+      <a href="{% url 'reservations:request-vehicle' %}"{% if page == 'request-vehicle' %} aria-current="page"{% endif %}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        <span>Request a vehicle</span></a>
+      {% if can_review %}
+        <p class="nav-heading">Review</p>
+        <a href="{% url 'reservations:review' %}"{% if page == 'review' %} aria-current="page"{% endif %}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
+          <span>Requests</span>{% if pending_review_count %} <span class="badge" title="Pending requests">{{ pending_review_count }}</span>{% endif %}</a>
+        <a href="{% url 'reservations:reports' %}"{% if page == 'reports' %} aria-current="page"{% endif %}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/></svg>
+          <span>Reports</span></a>
+      {% endif %}
+      {% if is_admin %}
+        <a href="{% url 'reservations:vehicle-requests' %}"{% if page == 'vehicle-requests' %} aria-current="page"{% endif %}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/></svg>
+          <span>Vehicle requests</span>{% if pending_vehicle_request_count %} <span class="badge" title="Pending vehicle requests">{{ pending_vehicle_request_count }}</span>{% endif %}</a>
+      {% endif %}
+    </nav>
+
+    <form class="sidebar-foot" method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="signout">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        <span>Log out</span>
+      </button>
+    </form>
+  </aside>
+
+  <div class="app-main">
+    <header class="topbar">
       <div class="user">
         <div class="notifications" id="notifications"
              data-list-url="{% url 'api:notifications' %}"
@@ -44,30 +76,50 @@
             <p class="notifications-empty" id="notifications-status">Loading…</p>
           </div>
         </div>
-        {% if user.is_staff %}
-          <span>{{ user.email|default:user.get_username }}</span>
-        {% else %}
-          <a class="account-link" href="{% url 'account' %}" title="My account"{% if request.resolver_match.url_name == 'account' %} aria-current="page"{% endif %}>{% if user.first_name or user.last_name %}{{ user.get_full_name }}{% else %}{{ user.email|default:user.get_username }}{% endif %}</a>
-        {% endif %}
-        {% if user.is_staff %}
-          {# Admins: the role badge is also the way into the admin site. #}
-          <a class="role-badge role-{{ user.profile.role|lower|default:'admin' }} role-link" href="{% url 'admin:index' %}" title="Open the admin site">{{ user.profile.get_role_display|default:"Admin" }}</a>
-        {% elif user.profile %}
-          <span class="role-badge role-{{ user.profile.role|lower }}">{{ user.profile.get_role_display }}</span>
-        {% endif %}
-        <form method="post" action="{% url 'logout' %}">
-          {% csrf_token %}
-          <button type="submit" class="link-button">Log out</button>
-        </form>
+
+        <div class="user-card">
+          <span class="avatar" aria-hidden="true">{% if user.first_name or user.last_name %}{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}{% else %}{{ user.email|default:user.get_username|slice:":1"|upper }}{% endif %}</span>
+          <div class="user-meta">
+            {% if user.is_staff %}
+              <span class="user-name">{{ user.email|default:user.get_username }}</span>
+            {% else %}
+              <a class="account-link user-name" href="{% url 'account' %}" title="My account"{% if page == 'account' %} aria-current="page"{% endif %}>{% if user.first_name or user.last_name %}{{ user.get_full_name }}{% else %}{{ user.email|default:user.get_username }}{% endif %}</a>
+            {% endif %}
+            {% if user.is_staff %}
+              {# Admins: the role badge is also the way into the admin site. #}
+              <a class="role-badge role-{{ user.profile.role|lower|default:'admin' }} role-link" href="{% url 'admin:index' %}" title="Open the admin site">{{ user.profile.get_role_display|default:"Admin" }}</a>
+            {% elif user.profile %}
+              <span class="role-badge role-{{ user.profile.role|lower }}">{{ user.profile.get_role_display }}</span>
+            {% endif %}
+          </div>
+        </div>
       </div>
-    {% endif %}
+    </header>
+
+    <main class="container">
+      {% if not user.is_staff and not user.first_name and page != 'account' %}
+        <p class="alert name-notice">Your account has no name yet. <a href="{% url 'account' %}">Add your name</a></p>
+      {% endif %}
+{% else %}
+  {% block public_header %}
+  <header class="topbar public-topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/></svg>
+      </span>
+      <span class="brand-text"><strong>GovFleet</strong><small>Vehicle Management</small></span>
+    </a>
   </header>
-  <main class="container">
-    {% if user.is_authenticated and not user.is_staff and not user.first_name and request.resolver_match.url_name != 'account' %}
-      <p class="alert name-notice">Your account has no name yet. <a href="{% url 'account' %}">Add your name</a></p>
-    {% endif %}
-    {% block content %}{% endblock %}
-  </main>
+  {% endblock %}
+  <main class="{% block main_class %}container{% endblock %}">
+{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+{% if user.is_authenticated %}
+  </div>
+</div>
+{% endif %}
+{% endwith %}
   {% if user.is_authenticated %}<script src="{% static 'reservations/notifications.js' %}"></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>
