@@ -14,8 +14,12 @@
       <nav class="nav" aria-label="Main">
         <a href="{% url 'reservations:calendar' %}"{% if request.resolver_match.url_name == 'calendar' %} aria-current="page"{% endif %}>Calendar</a>
         <a href="{% url 'reservations:my-requests' %}"{% if request.resolver_match.url_name == 'my-requests' %} aria-current="page"{% endif %}>My requests</a>
+        <a href="{% url 'reservations:request-vehicle' %}"{% if request.resolver_match.url_name == 'request-vehicle' %} aria-current="page"{% endif %}>Request a vehicle</a>
         {% if can_review %}
           <a href="{% url 'reservations:review' %}"{% if request.resolver_match.url_name == 'review' %} aria-current="page"{% endif %}>Requests{% if pending_review_count %} <span class="badge" title="Pending requests">{{ pending_review_count }}</span>{% endif %}</a>
+        {% endif %}
+        {% if is_admin %}
+          <a href="{% url 'reservations:vehicle-requests' %}"{% if request.resolver_match.url_name == 'vehicle-requests' %} aria-current="page"{% endif %}>Vehicle requests{% if pending_vehicle_request_count %} <span class="badge" title="Pending vehicle requests">{{ pending_vehicle_request_count }}</span>{% endif %}</a>
         {% endif %}
       </nav>
       <div class="user">

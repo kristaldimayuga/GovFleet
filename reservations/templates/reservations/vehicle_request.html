@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Request a vehicle · GovFleet{% endblock %}
+
+{% block content %}
+<section class="card" id="vehicle-request"
+         data-create-url="{% url 'api:vehicle-request-create' %}"
+         data-list-url="{% url 'api:my-vehicle-requests' %}"
+         data-cancel-url-template="{% url 'api:vehicle-request-cancel' 0 %}"
+         data-calendar-url="{% url 'reservations:calendar' %}">
+  <div class="page-head">
+    <h1>Request a vehicle</h1>
+  </div>
+  <p class="hint">Need a kind of vehicle the fleet doesn't have, such as a 50-seat bus? Ask an Admin to add it. The Admin finds a matching vehicle and registers it; you'll see it here and can then reserve it on the calendar. To book a vehicle the fleet already has, use the <a href="{% url 'reservations:calendar' %}">calendar</a>.</p>
+
+  <form id="request-form" class="request-form" novalidate>
+    <div class="form-row">
+      <div>
+        <label for="vehicle_type">Vehicle type</label>
+        <input id="vehicle_type" name="vehicle_type" maxlength="50" required placeholder="e.g. Van, Pickup truck, Bus" autocomplete="off">
+        <p class="field-error" data-for="vehicle_type"></p>
+      </div>
+      <div>
+        <label for="capacity">Seats needed</label>
+        <input id="capacity" name="capacity" type="number" min="1" max="60" step="1" required>
+        <p class="field-error" data-for="capacity"></p>
+      </div>
+    </div>
+    <label for="reason">Why the fleet needs it</label>
+    <textarea id="reason" name="reason" rows="3" maxlength="500" required placeholder="e.g. Our field team of 14 travels to provincial sites every week and no vehicle fits everyone."></textarea>
+    <p class="field-error" data-for="reason"></p>
+    <div class="actions">
+      <button type="submit" class="primary">Send request to Admin</button>
+    </div>
+  </form>
+
+  <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
+</section>
+
+<section class="card" id="my-vehicle-requests">
+  <div class="page-head">
+    <h1>My vehicle requests</h1>
+  </div>
+  <div class="table-wrap">
+    <table class="list" aria-describedby="list-status">
+      <thead>
+        <tr><th>Request</th><th>Vehicle type</th><th>Seats</th><th>Reason</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p id="list-status" class="empty">Loading…</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'reservations/common.js' %}"></script>
+<script src="{% static 'reservations/vehicle_request.js' %}"></script>
+{% endblock %}

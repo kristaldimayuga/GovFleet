@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from accounts.permissions import IsStaffRole
+from accounts.permissions import IsAdminRole, IsStaffRole
 from accounts.services.account_service import is_staff_role
 
 from ..models import Vehicle
@@ -26,6 +26,7 @@ from ..services import (
     ReservationNotFound,
     ReservationValidationError,
     ReservationWorkflowService,
+    VehicleRequestService,
     VehicleReservationService,
     VehicleUnavailableError,
 )
@@ -42,6 +43,10 @@ from .serializers import (
     ReviewSerializer,
     StaffConflictSerializer,
     TimeRangeSerializer,
+    VehicleRequestApproveSerializer,
+    VehicleRequestCreateSerializer,
+    VehicleRequestReviewSerializer,
+    VehicleRequestSerializer,
     VehicleSerializer,
     day_summary,
     to_calendar_event,
@@ -233,6 +238,98 @@ class CancelReservationView(APIView):
         except WORKFLOW_ERRORS as exc:
             return _workflow_error_response(exc, request.user)
         return Response(MyReservationSerializer(reservation).data)
+
+
+class VehicleRequestCreateView(APIView):
+    """POST /api/vehicle-requests/ {"vehicle_type", "capacity", "reason"}
+
+    Any signed-in user asks the Admins to add a kind of vehicle to the fleet.
+    Rate-limited per user (429).
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "vehicle_request_create"
+
+    def post(self, request):
+        payload = VehicleRequestCreateSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            vehicle_request = VehicleRequestService.submit(requester=request.user, **payload.validated_data)
+        except ReservationValidationError as exc:
+            return _validation_error_response(exc)
+        return Response(VehicleRequestSerializer(vehicle_request).data, status=status.HTTP_201_CREATED)
+
+
+class MyVehicleRequestsView(APIView):
+    """GET /api/vehicle-requests/mine/ — the caller's own vehicle requests."""
+
+    def get(self, request):
+        return Response(VehicleRequestSerializer(VehicleRequestService.my_requests(request.user), many=True).data)
+
+
+class VehicleRequestReviewQueueView(APIView):
+    """GET /api/vehicle-requests/review/?status=PENDING|APPROVED|REJECTED|CANCELLED|ALL
+
+    Admin only (403 otherwise).
+    """
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        query = ReviewQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        items = VehicleRequestService.review_queue(query.validated_data["status"])
+        return Response(VehicleRequestReviewSerializer(items, many=True).data)
+
+
+class ApproveVehicleRequestView(APIView):
+    """POST /api/vehicle-requests/<id>/approve/
+    {"plate_number", "name", "vehicle_type", "capacity"} — Admin only.
+
+    Registers the new vehicle and links it to the request; returns the
+    updated request with the vehicle in `fulfilled_by`.
+    """
+
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, request_id):
+        payload = VehicleRequestApproveSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            item = VehicleRequestService.approve(
+                request_id=request_id, reviewer=request.user, **payload.validated_data
+            )
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(VehicleRequestReviewSerializer(item).data)
+
+
+class RejectVehicleRequestView(APIView):
+    """POST /api/vehicle-requests/<id>/reject/ {"reason": "..."} — Admin only."""
+
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, request_id):
+        payload = RejectSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            item = VehicleRequestService.reject(
+                request_id=request_id, reviewer=request.user, reason=payload.validated_data["reason"]
+            )
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(VehicleRequestReviewSerializer(item).data)
+
+
+class CancelVehicleRequestView(APIView):
+    """POST /api/vehicle-requests/<id>/cancel/ — the requester, while pending."""
+
+    def post(self, request, request_id):
+        try:
+            item = VehicleRequestService.cancel(request_id=request_id, requester=request.user)
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(VehicleRequestSerializer(item).data)
 
 
 class DayAvailabilityView(APIView):

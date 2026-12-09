@@ -114,3 +114,67 @@ class Reservation(models.Model):
     def display_id(self):
         """Human-friendly ID, e.g. RES-007. Display only; the key stays numeric."""
         return format_display_id("RES", self.pk)
+
+
+class VehicleRequest(models.Model):
+    """A user's request that the agency add a kind of vehicle the fleet lacks.
+
+    Only Admins review these. The Admin finds a matching vehicle and approving
+    registers it as a new Vehicle linked here, so the requester can see which
+    vehicle is now available to reserve.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="vehicle_requests"
+    )
+    vehicle_type = models.CharField(max_length=50, help_text="Kind of vehicle, e.g. 'Van' or 'Pickup truck'.")
+    capacity = models.PositiveSmallIntegerField(help_text="Seats needed, including the driver.")
+    reason = models.TextField(max_length=500, help_text="Why the fleet needs this vehicle.")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_vehicle_requests",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(max_length=500, blank=True)
+    # The vehicle that fulfils an approved request. PROTECT keeps the history:
+    # retire a vehicle by deactivating it, not by deleting it.
+    fulfilled_by = models.ForeignKey(
+        Vehicle,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="fulfilled_requests",
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status"], name="vreq_status_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(capacity__gte=1), name="vehicle_request_capacity_positive"),
+            # An approved request always names the vehicle that fulfils it.
+            models.CheckConstraint(
+                condition=~Q(status="APPROVED") | Q(fulfilled_by__isnull=False),
+                name="vehicle_request_approved_has_vehicle",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.display_id} {self.vehicle_type} ({self.capacity} seats) [{self.status}]"
+
+    @property
+    def display_id(self):
+        """Human-friendly ID, e.g. VRQ-007. Display only; the key stays numeric."""
+        return format_display_id("VRQ", self.pk)

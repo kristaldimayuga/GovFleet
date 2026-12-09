@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 
+from accounts.models import Role
 from accounts.services.account_service import is_staff_role, role_of
 
 from .services import VehicleReservationService
@@ -38,3 +39,19 @@ def review_page(request):
     if not is_staff_role(request.user):
         raise PermissionDenied
     return render(request, "reservations/review.html")
+
+
+@login_required
+@ensure_csrf_cookie
+def vehicle_request_page(request):
+    """Every signed-in user: ask the Admins to add a vehicle, and see their requests."""
+    return render(request, "reservations/vehicle_request.html")
+
+
+@login_required
+@ensure_csrf_cookie
+def vehicle_request_review_page(request):
+    """Admins only: approve (link a vehicle) or reject vehicle requests."""
+    if role_of(request.user) != Role.ADMIN:
+        raise PermissionDenied
+    return render(request, "reservations/vehicle_request_review.html")

@@ -15,6 +15,7 @@ GovFleet is a centralized, web-based vehicle reservation and dispatch system for
 | F-01 | Vehicle Reservation Request | ✅ Implemented & tested |
 | — | Firebase Authentication + RBAC (Admin / Scheduler / User) | ✅ Implemented & tested |
 | — | Request approval: Approve / Reject (with reason), My requests, Cancel | ✅ Implemented & tested ([QA round 1](docs/Phase-2-QA-round-1.md)) |
+| — | Vehicle requests: users ask Admins to add a new vehicle; Admins register it | ✅ Implemented & tested ([details](docs/Vehicle-requests.md)) |
 | — | Driver assignment | Planned |
 | — | Celery background status updates & reminders | Planned |
 | — | jsPDF trip tickets & utilization reports | Planned |
@@ -43,10 +44,10 @@ accounts/
   views.py, urls.py       Sign-in page, token -> session exchange, logout, /api/me/
   management/commands/    create_admin, create_user
 reservations/
-  models.py               Vehicle, Reservation + DB constraints
-  services/               Business logic (VehicleReservationService, ReservationWorkflowService)
+  models.py               Vehicle, Reservation, VehicleRequest + DB constraints
+  services/               Business logic (VehicleReservationService, ReservationWorkflowService, VehicleRequestService)
   api/                    DRF serializers, views, URLs, exception handler (JSON API)
-  views.py, urls.py       HTML pages: calendar, My requests, Requests (review)
+  views.py, urls.py       HTML pages: calendar, My requests, Requests (review), Request a vehicle, Vehicle requests (Admin)
   fleet_seed.py           The 20 sample vehicles (added by migration 0003 / seed_vehicles)
   management/commands/    seed_vehicles
   templates/, static/     Pages, CSS/JS, vendored FullCalendar
@@ -75,7 +76,7 @@ Copy `.env.example` to `.env` and set real values. Generate a Django secret key 
 ```
 Use a long random value for `DB_PASSWORD`. Keep `DB_HOST=127.0.0.1` (not `localhost`) so a database outage fails fast on Windows. **Never commit `.env`.**
 
-Optional settings (defaults shown): `DB_CONNECT_TIMEOUT=5` seconds, `THROTTLE_RESERVATION_CREATE=30/hour`, `THROTTLE_AUTH_SESSION=20/min`.
+Optional settings (defaults shown): `DB_CONNECT_TIMEOUT=5` seconds, `THROTTLE_RESERVATION_CREATE=30/hour`, `THROTTLE_VEHICLE_REQUEST_CREATE=10/hour`, `THROTTLE_AUTH_SESSION=20/min`.
 
 **Firebase:** in the Firebase console enable the *Email/Password* and *Google* sign-in providers and add `127.0.0.1` to *Authentication → Settings → Authorized domains*. Then set in `.env`:
 - `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`: from *Project settings → General → Your apps* (public values).
@@ -129,6 +130,7 @@ Matching the Admin email pattern is never enough on its own: the address must al
 ```
 - Sign in at http://127.0.0.1:8000/ (email/password or Google)
 - *Calendar* to request a vehicle, *My requests* to track or cancel them, *Requests* (Admins/Schedulers) to approve or reject
+- *Request a vehicle* to ask the Admins for a kind of vehicle the fleet doesn't have; *Vehicle requests* (Admins) to register a matching vehicle or reject ([details](docs/Vehicle-requests.md))
 - Admins manage vehicles and accounts at http://127.0.0.1:8000/admin/
 
 ### Run the tests
@@ -154,6 +156,12 @@ Users never receive other people's reservations, booking times or conflict detai
 | GET | `/api/reservations/review/?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|ALL` | Admin/Scheduler: requests to review, with what blocks approval |
 | POST | `/api/reservations/<id>/approve/` | Admin/Scheduler: approve a pending request |
 | POST | `/api/reservations/<id>/reject/` | Admin/Scheduler: reject a pending request, `{"reason": "..."}` |
+| POST | `/api/vehicle-requests/` | Ask the Admins to add a vehicle, `{"vehicle_type", "capacity", "reason"}` (rate-limited) |
+| GET | `/api/vehicle-requests/mine/` | Your own vehicle requests with status, reason and the vehicle registered for you |
+| POST | `/api/vehicle-requests/<id>/cancel/` | Cancel your own pending vehicle request |
+| GET | `/api/vehicle-requests/review/?status=...` | Admin: vehicle requests to review |
+| POST | `/api/vehicle-requests/<id>/approve/` | Admin: register the new vehicle `{"plate_number", "name", "vehicle_type", "capacity"}` and approve |
+| POST | `/api/vehicle-requests/<id>/reject/` | Admin: reject, `{"reason": "..."}` |
 | GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed of pending/approved/ongoing trips (Users: own only; Admin/Scheduler: everyone's, with requester) |
 | GET | `/api/availability/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Free vehicles per day, `[{date, total, available}]`; only approved trips take a vehicle (end exclusive, max 62 days) |
 | GET | `/api/availability/day/?date=YYYY-MM-DD` | One day's count plus the vehicles still free |

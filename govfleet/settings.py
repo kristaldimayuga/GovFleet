@@ -21,6 +21,7 @@ env = environ.Env(
     DB_PORT=(int, 5432),
     DB_CONNECT_TIMEOUT=(int, 5),
     THROTTLE_RESERVATION_CREATE=(str, "30/hour"),
+    THROTTLE_VEHICLE_REQUEST_CREATE=(str, "10/hour"),
     THROTTLE_AUTH_SESSION=(str, "20/min"),
     # Firebase. The service-account key is a SECRET: keep the file outside
     # the repo and set only its path here.
@@ -170,6 +171,7 @@ REST_FRAMEWORK = {
     # Counters live in the default cache (per process); move to Redis later.
     "DEFAULT_THROTTLE_RATES": {
         "reservation_create": env("THROTTLE_RESERVATION_CREATE"),
+        "vehicle_request_create": env("THROTTLE_VEHICLE_REQUEST_CREATE"),
         "auth_session": env("THROTTLE_AUTH_SESSION"),
     },
 }
