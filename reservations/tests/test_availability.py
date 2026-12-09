@@ -33,7 +33,7 @@ def at(d, hour, minute=0):
     return timezone.make_aware(datetime.combine(d, time(hour, minute)))
 
 
-def book(user, vehicle, start, end, status=Reservation.Status.PENDING, purpose="Trip"):
+def book(user, vehicle, start, end, status=Reservation.Status.APPROVED, purpose="Trip"):
     return Reservation.objects.create(
         requester=user, vehicle=vehicle, start_time=start, end_time=end, purpose=purpose, status=status
     )
@@ -50,7 +50,14 @@ def test_all_free_when_nothing_booked(fleet, day):
     assert (result.total, result.available) == (3, 3)
 
 
-def test_any_booking_that_day_takes_the_vehicle(user, fleet, day):
+def test_pending_requests_do_not_take_the_vehicle(user, other_user, fleet, day):
+    """QA Bug 04: only approved trips count; pending requests leave it free."""
+    book(user, fleet[0], at(day, 8), at(day, 10), status=Reservation.Status.PENDING)
+    book(other_user, fleet[0], at(day, 9), at(day, 11), status=Reservation.Status.PENDING)
+    assert counts(day, day)[day] == 3
+
+
+def test_any_approved_booking_that_day_takes_the_vehicle(user, fleet, day):
     book(user, fleet[0], at(day, 8), at(day, 10))
     assert counts(day - timedelta(days=1), day + timedelta(days=1)) == {
         day - timedelta(days=1): 3,

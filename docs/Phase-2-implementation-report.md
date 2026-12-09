@@ -156,7 +156,7 @@ Starting a **session** additionally requires that the user signed in to Firebase
 | Daily availability | ✓ | ✓ | ✓ |
 | Django admin (`/admin/`) | 403 | 403 | ✓ |
 
-**Daily availability:** a vehicle is *taken* on a day if it has any Pending, Approved or Ongoing reservation that overlaps that local day (00:00–24:00, Asia/Manila). Rejected, cancelled and completed reservations don't count. Reservation end times are exclusive, so a booking that ends exactly at midnight doesn't take the next day. Ranges are limited to 62 days per request.
+**Daily availability:** a vehicle is *taken* on a day if it has any Approved or Ongoing reservation that overlaps that local day (00:00–24:00, Asia/Manila). Pending, rejected, cancelled and completed reservations don't count. (Until QA round 1, pending requests also took the vehicle; see [Phase-2-QA-round-1.md](Phase-2-QA-round-1.md).) Reservation end times are exclusive, so a booking that ends exactly at midnight doesn't take the next day. Ranges are limited to 62 days per request.
 
 The role is read on every request, so promoting or demoting a user takes effect on their next click, without signing in again.
 

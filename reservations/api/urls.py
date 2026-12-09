@@ -12,6 +12,23 @@ urlpatterns = [
         name="vehicle-availability",
     ),
     path("reservations/", views.ReservationCreateView.as_view(), name="reservation-create"),
+    path("reservations/mine/", views.MyReservationsView.as_view(), name="my-reservations"),
+    path("reservations/review/", views.ReviewQueueView.as_view(), name="review-queue"),
+    path(
+        "reservations/<int:reservation_id>/approve/",
+        views.ApproveReservationView.as_view(),
+        name="reservation-approve",
+    ),
+    path(
+        "reservations/<int:reservation_id>/reject/",
+        views.RejectReservationView.as_view(),
+        name="reservation-reject",
+    ),
+    path(
+        "reservations/<int:reservation_id>/cancel/",
+        views.CancelReservationView.as_view(),
+        name="reservation-cancel",
+    ),
     path("calendar/events/", views.CalendarEventsView.as_view(), name="calendar-events"),
     path("availability/", views.DailyAvailabilityView.as_view(), name="daily-availability"),
     path("availability/day/", views.DayAvailabilityView.as_view(), name="day-availability"),

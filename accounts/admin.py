@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import Group
 
 from .models import ApprovedAdmin, Profile
 from .services.account_service import AccountService
@@ -20,6 +21,12 @@ class ProfileInline(admin.StackedInline):
 # Replace django.contrib.auth's default User admin.
 if admin.site.is_registered(User):
     admin.site.unregister(User)
+
+# GovFleet's access rules come from Profile.role, not Django permission
+# groups, so the Groups page would only mislead (adding someone to a group
+# named "Scheduler" would do nothing).
+if admin.site.is_registered(Group):
+    admin.site.unregister(Group)
 
 
 @admin.register(User)

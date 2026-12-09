@@ -49,8 +49,22 @@ def test_create_returns_201_pending(api_client, user, vehicle, slot):
     assert Reservation.objects.get().requester == user
 
 
+def approve_all():
+    """Mark every request approved (the workflow is tested in test_workflow.py)."""
+    Reservation.objects.update(status=Reservation.Status.APPROVED)
+
+
+def test_overlap_with_pending_request_is_allowed(api_client, client_for, other_user, vehicle, slot):
+    """QA Bug 04: a request someone else made but nobody approved yet doesn't block."""
+    api_client.post(CREATE_URL, payload(vehicle, *slot), format="json")
+    response = client_for(other_user).post(CREATE_URL, payload(vehicle, *slot), format="json")
+    assert response.status_code == 201
+    assert response.data["display_id"].startswith("RES-")
+
+
 def test_overlap_returns_409_without_schedule_details_for_users(api_client, client_for, other_user, vehicle, slot):
     api_client.post(CREATE_URL, payload(vehicle, *slot, purpose="Confidential"), format="json")
+    approve_all()
     start, end = slot
     response = client_for(other_user).post(
         CREATE_URL, payload(vehicle, start + timedelta(hours=1), end + timedelta(hours=1)), format="json"
@@ -65,6 +79,7 @@ def test_overlap_returns_409_without_schedule_details_for_users(api_client, clie
 @pytest.mark.parametrize("staff", ["admin_user", "scheduler_user"])
 def test_overlap_409_shows_conflict_times_to_staff(request, api_client, client_for, vehicle, slot, staff):
     api_client.post(CREATE_URL, payload(vehicle, *slot, purpose="Confidential"), format="json")
+    approve_all()
     response = client_for(request.getfixturevalue(staff)).post(CREATE_URL, payload(vehicle, *slot), format="json")
     assert response.status_code == 409
     assert len(response.data["conflicts"]) == 1
@@ -119,6 +134,8 @@ def test_availability_endpoint(api_client, vehicle, slot):
     assert response.status_code == 200 and response.data["available"] is True
 
     api_client.post(CREATE_URL, payload(vehicle, *slot), format="json")
+    assert api_client.get(url, params).data["available"] is True  # only requested, not approved
+    approve_all()
     response = api_client.get(url, params)
     assert response.status_code == 200 and response.data["available"] is False
 
