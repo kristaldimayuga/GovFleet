@@ -1,11 +1,15 @@
 """Business-logic layer for F-01 Vehicle Reservation Request.
 
-Double-booking is prevented on two levels:
+Several people may request the same vehicle and time: requests start as
+PENDING, and pending requests do not hold the slot. Only APPROVED/ONGOING
+reservations do (see workflow_service for approval).
+
+Double-booking of approved trips is prevented on two levels:
 1. The vehicle row is locked with SELECT ... FOR UPDATE inside a short
-   transaction, so concurrent requests for the same vehicle are serialized
-   and the overlap check sees committed data.
+   transaction, so concurrent requests/approvals for the same vehicle are
+   serialized and the overlap check sees committed data.
 2. A PostgreSQL exclusion constraint (`reservation_no_overlap`) rejects any
-   overlap that slips past the application check.
+   overlap of approved/ongoing reservations that slips past the check.
 """
 
 from collections import defaultdict
@@ -51,7 +55,7 @@ class VehicleReservationService:
 
     @staticmethod
     def find_conflicts(vehicle_id, start_time, end_time, exclude_id=None):
-        """Slot-occupying reservations of `vehicle_id` overlapping [start, end)."""
+        """Approved/ongoing reservations of `vehicle_id` overlapping [start, end)."""
         qs = Reservation.objects.filter(
             vehicle_id=vehicle_id,
             status__in=Reservation.BLOCKING_STATUSES,
@@ -71,13 +75,13 @@ class VehicleReservationService:
 
     @staticmethod
     def calendar_reservations(range_start, range_end, vehicle_id=None, requester=None):
-        """Slot-occupying reservations visible in a calendar window.
+        """Pending, approved and ongoing reservations in a calendar window.
 
         `requester` limits the result to one user's own reservations (the
         caller decides this from the viewer's role).
         """
         qs = Reservation.objects.select_related("vehicle", "requester").filter(
-            status__in=Reservation.BLOCKING_STATUSES,
+            status__in=Reservation.ACTIVE_STATUSES,
             start_time__lt=range_end,
             end_time__gt=range_start,
         )
@@ -91,9 +95,9 @@ class VehicleReservationService:
     def daily_availability(cls, first_day, last_day):
         """Free-vehicle count for each local day in [first_day, last_day].
 
-        A vehicle counts as taken for a day if any slot-occupying reservation
-        overlaps that day (00:00-24:00 local time). Only counts are exposed,
-        never who booked or when.
+        A vehicle counts as taken for a day if any approved/ongoing
+        reservation overlaps that day (00:00-24:00 local time); pending
+        requests don't take it. Only counts are exposed, never who or when.
         """
         if last_day < first_day:
             raise ReservationValidationError("End date must not be before start date.", field="end")
@@ -154,6 +158,21 @@ class VehicleReservationService:
             if conflicts:
                 raise VehicleUnavailableError(
                     "Vehicle is already reserved for the requested time slot.", conflicts
+                )
+            # Others may request the same slot, but one person may not file
+            # the same request twice (stops duplicates and request flooding).
+            duplicates = list(
+                Reservation.objects.filter(
+                    requester=requester,
+                    vehicle=vehicle,
+                    status=Reservation.Status.PENDING,
+                    start_time__lt=end_time,
+                    end_time__gt=start_time,
+                )
+            )
+            if duplicates:
+                raise VehicleUnavailableError(
+                    "You already have a pending request for this vehicle at that time.", duplicates
                 )
 
             try:

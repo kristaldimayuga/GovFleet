@@ -12,6 +12,8 @@
      data-login-url="{% url 'login' %}"
      data-daily-availability-url="{% url 'api:daily-availability' %}"
      data-day-availability-url="{% url 'api:day-availability' %}"
+     data-my-requests-url="{% url 'reservations:my-requests' %}"
+     {% if sees_all %}data-review-url="{% url 'reservations:review' %}"{% endif %}
      data-sees-all="{{ sees_all|yesno:'true,false' }}"
      data-max-advance-seconds="{{ max_advance_seconds }}">
 
@@ -23,6 +25,7 @@
       <h2 id="day-availability-title"></h2>
       <p id="day-availability-count" class="count"></p>
       <ul id="day-availability-list"></ul>
+      <p class="note muted">Only approved trips take a vehicle. Pending requests don't, so you can still request a vehicle someone else has asked for; a Scheduler approves one.</p>
     </section>
 
     <form id="reservation-form" novalidate>

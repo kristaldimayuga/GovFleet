@@ -13,6 +13,8 @@
     dailyAvailability: app.dataset.dailyAvailabilityUrl,
     dayAvailability: app.dataset.dayAvailabilityUrl,
     login: app.dataset.loginUrl,
+    myRequests: app.dataset.myRequestsUrl,
+    review: app.dataset.reviewUrl,
   };
   // Admin/Scheduler see everyone's reservations. Display only: the API
   // enforces what each role may receive.
@@ -120,6 +122,17 @@
     result.hidden = false;
   }
 
+  // Add a link under the current result message.
+  function appendLink(text, href) {
+    const p = document.createElement("p");
+    p.className = "note";
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = text;
+    p.appendChild(a);
+    result.appendChild(p);
+  }
+
   function showFieldErrors(errors) {
     const general = [];
     Object.entries(errors || {}).forEach(([field, messages]) => {
@@ -172,7 +185,7 @@
       showResult("error", "No vehicles are available for reservation yet.");
     }
     body.forEach((v) => {
-      const label = `${v.plate_number} — ${v.name}${v.capacity ? ` (${v.capacity} seats)` : ""}`;
+      const label = `${v.display_id} · ${v.plate_number} — ${v.name}${v.capacity ? ` (${v.capacity} seats)` : ""}`;
       vehicleSelect.add(new Option(label, v.id));
       vehicleFilter.add(new Option(label, v.id));
     });
@@ -213,7 +226,7 @@
       dayCount.className = `count ${availabilityLevel(body.available, body.total)}`;
       body.free_vehicles.forEach((v) => {
         const li = document.createElement("li");
-        li.textContent = `${v.plate_number} — ${v.name}`;
+        li.textContent = `${v.display_id} · ${v.plate_number} — ${v.name}`;
         dayList.appendChild(li);
       });
     } catch (err) {
@@ -299,10 +312,12 @@
         showDayAvailability(info.event.start);
         return;
       }
-      const items = [formatRange(info.event.start, info.event.end), `Status: ${p.status.toLowerCase()}`];
+      const items = [`Request ${p.displayId}`, formatRange(info.event.start, info.event.end), `Status: ${p.status.toLowerCase()}`];
       if (p.requester && !p.isOwn) items.push(`Requested by: ${p.requester}`);
       if (p.purpose) items.push(`Purpose: ${p.purpose}`);
       showResult(p.isOwn || seesAll ? "ok" : "error", info.event.title, items);
+      if (seesAll && p.status === "PENDING") appendLink(`Approve or reject ${p.displayId} →`, `${urls.review}#${p.displayId}`);
+      else if (p.isOwn) appendLink("See all my requests →", `${urls.myRequests}#${p.displayId}`);
     },
   });
 
@@ -358,11 +373,12 @@
         }),
       });
       if (status === 201) {
-        showResult("ok", `Request #${body.id} submitted — status: ${body.status.toLowerCase()}.`, [
+        showResult("ok", `Request ${body.display_id} submitted — status: ${body.status.toLowerCase()}.`, [
           `${body.vehicle.plate_number} — ${body.vehicle.name}`,
           formatRange(body.start_time, body.end_time),
-          "A scheduler will review your request.",
+          "A Scheduler will approve or reject your request.",
         ]);
+        appendLink("Track it in My requests →", `${urls.myRequests}#${body.display_id}`);
         form.reset();
         calendar.unselect();
         calendar.refetchEvents();

@@ -14,7 +14,8 @@ GovFleet is a centralized, web-based vehicle reservation and dispatch system for
 |---|---|---|
 | F-01 | Vehicle Reservation Request | ✅ Implemented & tested |
 | — | Firebase Authentication + RBAC (Admin / Scheduler / User) | ✅ Implemented & tested |
-| — | Scheduler approval & vehicle/driver assignment | Planned |
+| — | Request approval: Approve / Reject (with reason), My requests, Cancel | ✅ Implemented & tested ([QA round 1](docs/Phase-2-QA-round-1.md)) |
+| — | Driver assignment | Planned |
 | — | Celery background status updates & reminders | Planned |
 | — | jsPDF trip tickets & utilization reports | Planned |
 
@@ -43,10 +44,12 @@ accounts/
   management/commands/    create_admin, create_user
 reservations/
   models.py               Vehicle, Reservation + DB constraints
-  services/               Business logic (VehicleReservationService)
+  services/               Business logic (VehicleReservationService, ReservationWorkflowService)
   api/                    DRF serializers, views, URLs, exception handler (JSON API)
-  views.py, urls.py       HTML page views
-  templates/, static/     FullCalendar page, login/503 pages, CSS/JS, vendored FullCalendar
+  views.py, urls.py       HTML pages: calendar, My requests, Requests (review)
+  fleet_seed.py           The 20 sample vehicles (added by migration 0003 / seed_vehicles)
+  management/commands/    seed_vehicles
+  templates/, static/     Pages, CSS/JS, vendored FullCalendar
   tests/                  pytest suite
 scripts/                  Local database setup
 docs/                     Reports and documentation
@@ -91,13 +94,28 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup_db.ps1
 ```
 `create_admin` approves the address, creates its Firebase account (already verified) and prints a one-time link to set the password. Further Admins are approved by an existing Admin under *Admin → Approved admins*.
 
+`migrate` also adds a sample fleet of 20 vehicles (plates `SGA 1001`–`SGA 1020`), so every database has vehicles to book. If some are deleted, `manage.py seed_vehicles` adds the missing ones back; it never changes or removes existing vehicles.
+
 ### Accounts and roles
 
 | Role | Email format | How the account is created | Sees |
 |---|---|---|---|
-| Admin | `govfleetadminNN@<agency>.gov.ph` | Pre-approved (`create_admin` or an existing Admin); must be verified | Everyone's reservations; Django admin |
-| Scheduler | `firstnamelastname@<agency>.gov.ph` | A User promoted by an Admin (*Admin → Users*) | Everyone's reservations |
-| User | `firstnamelastname@<agency>.gov.ph` | Signs up on the sign-in page and verifies their email, or `manage.py create_user <email>` for project accounts without an inbox | Own reservations + how many vehicles are free each day |
+| Admin | `govfleetadminNN@<agency>.gov.ph` | Pre-approved (`create_admin` or an existing Admin); must be verified | Everyone's reservations; approves/rejects requests; Django admin |
+| Scheduler | `firstnamelastname@<agency>.gov.ph` | A User promoted by an Admin (*Admin → Users*) | Everyone's reservations; approves/rejects requests |
+| User | `firstnamelastname@<agency>.gov.ph` | Signs up on the sign-in page and verifies their email, or `manage.py create_user <email>` for project accounts without an inbox | Own requests (*My requests*, with status and Cancel) + how many vehicles are free each day |
+
+### Request approval
+
+```text
+PENDING ──approve──► APPROVED        (Admin/Scheduler; vehicle must be free)
+   │  └──reject───► REJECTED         (Admin/Scheduler; a reason is required)
+   └──────┴─cancel─► CANCELLED       (the requester, until the trip starts)
+```
+
+- Several people can request the same vehicle and time. Pending requests don't hold the vehicle; only an **approved** trip does.
+- Once one request is approved, the others for that vehicle and time stay pending but can't be approved (409). The Requests page marks them, and the Scheduler rejects them with a reason.
+- Admins and Schedulers review on the **Requests** page (the badge shows how many are pending). Admins can also use the *Approve* / *Reject* actions in *Admin → Reservations*; the status itself can't be edited there.
+- Requests and vehicles are shown as `RES-001` and `VEH-001`. These are display IDs; the database keys are plain numbers.
 
 Matching the Admin email pattern is never enough on its own: the address must also be verified and approved.
 
@@ -110,7 +128,8 @@ Matching the Admin email pattern is never enough on its own: the address must al
 .\.venv\Scripts\python.exe manage.py runserver
 ```
 - Sign in at http://127.0.0.1:8000/ (email/password or Google)
-- Admins add vehicles at http://127.0.0.1:8000/admin/
+- *Calendar* to request a vehicle, *My requests* to track or cancel them, *Requests* (Admins/Schedulers) to approve or reject
+- Admins manage vehicles and accounts at http://127.0.0.1:8000/admin/
 
 ### Run the tests
 ```powershell
@@ -129,12 +148,17 @@ Users never receive other people's reservations, booking times or conflict detai
 |---|---|---|
 | GET | `/api/vehicles/` | List active vehicles |
 | GET | `/api/vehicles/<id>/availability/?start_time=&end_time=` | Check if a vehicle is free |
-| POST | `/api/reservations/` | Submit a reservation request (rate-limited per user) |
-| GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed (Users: own only; Admin/Scheduler: everyone's, with requester) |
-| GET | `/api/availability/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Free vehicles per day, `[{date, total, available}]` (end exclusive, max 62 days) |
+| POST | `/api/reservations/` | Submit a reservation request (rate-limited per user); `409` if the vehicle is already **approved** for that time, or you already have a pending request for it |
+| GET | `/api/reservations/mine/` | Your own requests with status, rejection reason and `can_cancel` |
+| POST | `/api/reservations/<id>/cancel/` | Cancel your own pending/approved request before it starts |
+| GET | `/api/reservations/review/?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|ALL` | Admin/Scheduler: requests to review, with what blocks approval |
+| POST | `/api/reservations/<id>/approve/` | Admin/Scheduler: approve a pending request |
+| POST | `/api/reservations/<id>/reject/` | Admin/Scheduler: reject a pending request, `{"reason": "..."}` |
+| GET | `/api/calendar/events/?start=&end=[&vehicle=]` | FullCalendar event feed of pending/approved/ongoing trips (Users: own only; Admin/Scheduler: everyone's, with requester) |
+| GET | `/api/availability/?start=YYYY-MM-DD&end=YYYY-MM-DD` | Free vehicles per day, `[{date, total, available}]`; only approved trips take a vehicle (end exclusive, max 62 days) |
 | GET | `/api/availability/day/?date=YYYY-MM-DD` | One day's count plus the vehicles still free |
 | GET | `/api/me/` | Signed-in account, role and agency |
 | POST | `/accounts/session/` | Exchange a fresh Firebase ID token for a session (CSRF-protected, rate-limited) |
 | GET | `/health/` | Database reachability probe (no login; `200` ok / `503` unavailable) |
 
-Status codes: `400` invalid input · `401` not authenticated · `403` insufficient role, unverified email, wrong email format or unapproved Admin · `409` time-slot conflict · `429` too many requests · `503` database unavailable (retry later; `Retry-After` header). Errors are always JSON and never include stack traces.
+Status codes: `400` invalid input · `401` not authenticated · `403` insufficient role, unverified email, wrong email format or unapproved Admin · `404` no such request (or not yours to cancel) · `409` time-slot conflict, or the request's status doesn't allow the action · `429` too many requests · `503` database unavailable (retry later; `Retry-After` header). Errors are always JSON and never include stack traces.

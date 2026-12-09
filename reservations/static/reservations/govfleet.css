@@ -134,3 +134,50 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .card.narrow .google-button { width: 100%; }
 .small-link { display: inline-block; margin-top: 0.5rem; font-size: 0.85rem; }
 .format-hint { color: var(--muted); font-size: 0.8rem; margin: 0.2rem 0 0; }
+
+/* --- Navigation, request lists and review (QA round 1) --------------------- */
+:root {
+  --rejected: #b91c1c;
+  --cancelled: #6b7280;
+}
+.topbar { gap: 1rem; flex-wrap: wrap; }
+.nav { display: flex; gap: 0.25rem; margin-right: auto; margin-left: 1.5rem; flex-wrap: wrap; }
+.nav a { color: var(--text); text-decoration: none; padding: 0.35rem 0.7rem; border-radius: 6px; font-size: 0.95rem; }
+.nav a:hover { background: var(--bg); }
+.nav a[aria-current="page"] { background: var(--primary); color: var(--primary-text); }
+.badge { display: inline-block; min-width: 1.4em; padding: 0 0.4em; border-radius: 999px; background: var(--pending); color: #fff; font-size: 0.75rem; font-weight: 700; text-align: center; }
+
+/* Pending requests don't hold the slot: shown lighter on the calendar. */
+.fc .status-pending { opacity: 0.75; background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(255, 255, 255, 0.18) 6px 12px); }
+
+.page-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.page-head h1 { margin: 0; }
+.filters { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.filters button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+
+.table-wrap { overflow-x: auto; }
+table.list { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table.list th, table.list td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.list th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+table.list tr.highlight td { background: var(--warn-bg); }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); padding: 1.5rem 0; text-align: center; }
+
+.status-pill { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: #fff; white-space: nowrap; }
+.status-pill.status-pending { background: var(--pending); }
+.status-pill.status-approved { background: var(--approved); }
+.status-pill.status-ongoing { background: var(--ongoing); }
+.status-pill.status-rejected { background: var(--rejected); }
+.status-pill.status-cancelled { background: var(--cancelled); }
+.status-pill.status-completed { background: var(--text); }
+
+.note { font-size: 0.8rem; margin: 0.25rem 0 0; }
+.note.warn { color: var(--warn-text); }
+.note.err { color: var(--err-text); }
+.row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.row-actions button { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+button.approve { background: var(--approved); border-color: var(--approved); color: #fff; }
+button.reject, button.danger { color: var(--rejected); border-color: var(--rejected); }
+.reject-form { margin-top: 0.5rem; }
+.reject-form textarea { min-width: 220px; }

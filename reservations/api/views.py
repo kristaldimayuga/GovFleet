@@ -1,8 +1,9 @@
 """HTTP layer: parse/validate input, call the service, shape the response.
 
 Status codes: 400 invalid input, 401 not authenticated, 403 wrong role,
-409 slot conflict, 429 rate limited, 503 database unavailable (see
-api/exceptions.py).
+404 no such reservation (or not yours to cancel), 409 slot conflict or a
+status that doesn't allow the action, 429 rate limited, 503 database
+unavailable (see api/exceptions.py).
 
 Visibility (RBAC): Users never receive other people's reservations, times
 or conflict details, only daily free-vehicle counts. Admins and Schedulers
@@ -16,11 +17,15 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from accounts.permissions import IsStaffRole
 from accounts.services.account_service import is_staff_role
 
 from ..models import Vehicle
 from ..services import (
+    InvalidStatusTransition,
+    ReservationNotFound,
     ReservationValidationError,
+    ReservationWorkflowService,
     VehicleReservationService,
     VehicleUnavailableError,
 )
@@ -29,8 +34,13 @@ from .serializers import (
     CalendarQuerySerializer,
     ConflictSerializer,
     DayQuerySerializer,
+    MyReservationSerializer,
+    RejectSerializer,
     ReservationCreateSerializer,
     ReservationSerializer,
+    ReviewQuerySerializer,
+    ReviewSerializer,
+    StaffConflictSerializer,
     TimeRangeSerializer,
     VehicleSerializer,
     day_summary,
@@ -43,11 +53,25 @@ def _validation_error_response(exc):
     return Response({key: [exc.message]}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _conflict_response(exc, viewer):
+def _conflict_response(exc, viewer, *, conflict_serializer=ConflictSerializer):
     body = {"detail": exc.message, "code": "vehicle_unavailable"}
     if is_staff_role(viewer):
-        body["conflicts"] = ConflictSerializer(exc.conflicts, many=True).data
+        body["conflicts"] = conflict_serializer(exc.conflicts, many=True).data
     return Response(body, status=status.HTTP_409_CONFLICT)
+
+
+def _workflow_error_response(exc, viewer):
+    """Map workflow domain errors to HTTP (400 / 404 / 409)."""
+    if isinstance(exc, ReservationValidationError):
+        return _validation_error_response(exc)
+    if isinstance(exc, ReservationNotFound):
+        return Response({"detail": exc.message}, status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, InvalidStatusTransition):
+        return Response({"detail": exc.message, "code": "invalid_status"}, status=status.HTTP_409_CONFLICT)
+    return _conflict_response(exc, viewer, conflict_serializer=StaffConflictSerializer)
+
+
+WORKFLOW_ERRORS = (ReservationValidationError, ReservationNotFound, InvalidStatusTransition, VehicleUnavailableError)
 
 
 class VehicleListView(generics.ListAPIView):
@@ -145,6 +169,70 @@ class DailyAvailabilityView(APIView):
         except ReservationValidationError as exc:
             return _validation_error_response(exc)
         return Response([day_summary(d) for d in days])
+
+
+class MyReservationsView(APIView):
+    """GET /api/reservations/mine/ — the caller's own requests and their status."""
+
+    def get(self, request):
+        reservations = ReservationWorkflowService.my_reservations(request.user)
+        return Response(MyReservationSerializer(reservations, many=True).data)
+
+
+class ReviewQueueView(APIView):
+    """GET /api/reservations/review/?status=PENDING|APPROVED|REJECTED|CANCELLED|ALL
+
+    Admin/Scheduler only (403 otherwise).
+    """
+
+    permission_classes = [IsStaffRole]
+
+    def get(self, request):
+        query = ReviewQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        reservations = ReservationWorkflowService.review_queue(query.validated_data["status"])
+        return Response(ReviewSerializer(reservations, many=True).data)
+
+
+class ApproveReservationView(APIView):
+    """POST /api/reservations/<id>/approve/ — Admin/Scheduler only."""
+
+    permission_classes = [IsStaffRole]
+
+    def post(self, request, reservation_id):
+        try:
+            reservation = ReservationWorkflowService.approve(reservation_id=reservation_id, reviewer=request.user)
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(ReservationSerializer(reservation).data)
+
+
+class RejectReservationView(APIView):
+    """POST /api/reservations/<id>/reject/ {"reason": "..."} — Admin/Scheduler only."""
+
+    permission_classes = [IsStaffRole]
+
+    def post(self, request, reservation_id):
+        payload = RejectSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            reservation = ReservationWorkflowService.reject(
+                reservation_id=reservation_id, reviewer=request.user, reason=payload.validated_data["reason"]
+            )
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(MyReservationSerializer(reservation).data)
+
+
+class CancelReservationView(APIView):
+    """POST /api/reservations/<id>/cancel/ — the requester cancels their own request."""
+
+    def post(self, request, reservation_id):
+        try:
+            reservation = ReservationWorkflowService.cancel(reservation_id=reservation_id, requester=request.user)
+        except WORKFLOW_ERRORS as exc:
+            return _workflow_error_response(exc, request.user)
+        return Response(MyReservationSerializer(reservation).data)
 
 
 class DayAvailabilityView(APIView):

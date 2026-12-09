@@ -9,7 +9,7 @@ from ..models import Reservation, Vehicle
 class VehicleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Vehicle
-        fields = ["id", "plate_number", "name", "vehicle_type", "capacity"]
+        fields = ["id", "display_id", "plate_number", "name", "vehicle_type", "capacity"]
 
 
 class TimeRangeSerializer(serializers.Serializer):
@@ -32,7 +32,66 @@ class ReservationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Reservation
-        fields = ["id", "vehicle", "start_time", "end_time", "purpose", "status", "created_at"]
+        fields = ["id", "display_id", "vehicle", "start_time", "end_time", "purpose", "status", "created_at"]
+
+
+class MyReservationSerializer(ReservationSerializer):
+    """A requester's own request: status, the reason if rejected, and whether
+    they can still cancel it. Reviewer identity is not shown."""
+
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta(ReservationSerializer.Meta):
+        fields = ReservationSerializer.Meta.fields + ["rejection_reason", "reviewed_at", "cancelled_at", "can_cancel"]
+
+    def get_can_cancel(self, obj):
+        return obj.status in (Reservation.Status.PENDING, Reservation.Status.APPROVED) and obj.start_time > timezone.now()
+
+
+class ReviewSerializer(ReservationSerializer):
+    """A request as Admins/Schedulers see it on the Requests page."""
+
+    requester = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
+    has_approved_conflict = serializers.BooleanField(read_only=True)
+    competing_pending = serializers.IntegerField(read_only=True)
+    has_started = serializers.SerializerMethodField()
+    can_review = serializers.SerializerMethodField()
+
+    class Meta(ReservationSerializer.Meta):
+        fields = ReservationSerializer.Meta.fields + [
+            "requester",
+            "reviewed_by",
+            "reviewed_at",
+            "rejection_reason",
+            "cancelled_at",
+            "has_approved_conflict",
+            "competing_pending",
+            "has_started",
+            "can_review",
+        ]
+
+    def get_requester(self, obj):
+        return obj.requester.email or obj.requester.get_username()
+
+    def get_reviewed_by(self, obj):
+        return obj.reviewed_by.email if obj.reviewed_by else None
+
+    def get_has_started(self, obj):
+        return obj.start_time <= timezone.now()
+
+    def get_can_review(self, obj):
+        return obj.status == Reservation.Status.PENDING
+
+
+class RejectSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, trim_whitespace=True)
+
+
+class ReviewQuerySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=["PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL"], required=False, default="PENDING"
+    )
 
 
 class ConflictSerializer(serializers.ModelSerializer):
@@ -41,6 +100,19 @@ class ConflictSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reservation
         fields = ["start_time", "end_time", "status"]
+
+
+class StaffConflictSerializer(serializers.ModelSerializer):
+    """Conflict info for Admins/Schedulers: which request holds the slot."""
+
+    requester = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Reservation
+        fields = ["id", "display_id", "requester", "start_time", "end_time", "status"]
+
+    def get_requester(self, obj):
+        return obj.requester.email or obj.requester.get_username()
 
 
 class CalendarQuerySerializer(serializers.Serializer):
@@ -88,9 +160,12 @@ def to_calendar_event(reservation, viewer, *, show_details):
         who = "My reservation"
     else:
         who = reservation.requester.email or reservation.requester.get_username()
+    title = f"{reservation.vehicle.plate_number} — {who}"
+    if reservation.status == Reservation.Status.PENDING:
+        title += " (pending)"
     event = {
         "id": reservation.pk,
-        "title": f"{reservation.vehicle.plate_number} — {who}",
+        "title": title,
         # Local time (Asia/Manila, +08:00), consistent with DRF's DateTimeField
         # output on the other endpoints.
         "start": timezone.localtime(reservation.start_time).isoformat(),
@@ -98,6 +173,7 @@ def to_calendar_event(reservation, viewer, *, show_details):
         "classNames": [f"status-{reservation.status.lower()}"] + (["own"] if is_own else []),
         "extendedProps": {
             "kind": "reservation",
+            "displayId": reservation.display_id,
             "vehicleId": reservation.vehicle_id,
             "status": reservation.status,
             "isOwn": is_own,

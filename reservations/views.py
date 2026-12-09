@@ -1,6 +1,7 @@
 """Presentation-layer page views (HTML only; data comes from the JSON API)."""
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 
@@ -21,3 +22,19 @@ def calendar_page(request):
         "sees_all": is_staff_role(request.user),
     }
     return render(request, "reservations/calendar.html", context)
+
+
+@login_required
+@ensure_csrf_cookie
+def my_requests_page(request):
+    """Every signed-in user: their own requests, status, and Cancel."""
+    return render(request, "reservations/my_requests.html")
+
+
+@login_required
+@ensure_csrf_cookie
+def review_page(request):
+    """Admins and Schedulers: approve or reject requests."""
+    if not is_staff_role(request.user):
+        raise PermissionDenied
+    return render(request, "reservations/review.html")

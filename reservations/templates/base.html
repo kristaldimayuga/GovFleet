@@ -7,10 +7,17 @@
   <link rel="stylesheet" href="{% static 'reservations/govfleet.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body data-login-url="{% url 'login' %}">
   <header class="topbar">
     <a class="brand" href="/">GovFleet</a>
     {% if user.is_authenticated %}
+      <nav class="nav" aria-label="Main">
+        <a href="{% url 'reservations:calendar' %}"{% if request.resolver_match.url_name == 'calendar' %} aria-current="page"{% endif %}>Calendar</a>
+        <a href="{% url 'reservations:my-requests' %}"{% if request.resolver_match.url_name == 'my-requests' %} aria-current="page"{% endif %}>My requests</a>
+        {% if can_review %}
+          <a href="{% url 'reservations:review' %}"{% if request.resolver_match.url_name == 'review' %} aria-current="page"{% endif %}>Requests{% if pending_review_count %} <span class="badge" title="Pending requests">{{ pending_review_count }}</span>{% endif %}</a>
+        {% endif %}
+      </nav>
       <div class="user">
         <span>{{ user.email|default:user.get_username }}</span>
         {% if user.profile %}<span class="role-badge role-{{ user.profile.role|lower }}">{{ user.profile.get_role_display }}</span>{% endif %}

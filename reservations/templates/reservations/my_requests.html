@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}My requests · GovFleet{% endblock %}
+
+{% block content %}
+<section class="card" id="my-requests"
+         data-list-url="{% url 'api:my-reservations' %}"
+         data-cancel-url-template="{% url 'api:reservation-cancel' 0 %}"
+         data-calendar-url="{% url 'reservations:calendar' %}">
+  <div class="page-head">
+    <h1>My requests</h1>
+    <a href="{% url 'reservations:calendar' %}">+ Request a vehicle</a>
+  </div>
+  <p class="hint">Every vehicle request you have made and its approval status. A Scheduler or Admin approves or rejects each request. You can cancel a pending or approved request until the trip starts.</p>
+
+  <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
+
+  <div class="table-wrap">
+    <table class="list" aria-describedby="list-status">
+      <thead>
+        <tr><th>Request</th><th>Vehicle</th><th>When</th><th>Purpose</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p id="list-status" class="empty">Loading…</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'reservations/common.js' %}"></script>
+<script src="{% static 'reservations/my_requests.js' %}"></script>
+{% endblock %}
