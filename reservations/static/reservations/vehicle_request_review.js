@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  const { api, el, statusPill, showAlert, errorText, bodyMessage, NotAuthenticatedError } = window.GovFleet;
+  const { api, el, statusPill, showAlert, errorText, bodyMessage, NotAuthenticatedError, personLabel, personBlock } = window.GovFleet;
 
   const root = document.getElementById("vehicle-request-review");
   const rows = document.getElementById("rows");
@@ -141,7 +141,7 @@
     items.forEach((r) => {
       rows.append(el("tr", { id: r.display_id },
         el("td", { className: "mono" }, r.display_id),
-        el("td", {}, r.requester),
+        el("td", {}, ...personBlock(r.requester_name, r.requester)),
         el("td", {}, r.vehicle_type),
         el("td", {}, String(r.capacity)),
         el("td", {}, r.reason),
@@ -174,8 +174,8 @@
       if (status === 200) {
         const v = body.fulfilled_by;
         const detail = action === "approve" && v
-          ? `${v.plate_number} — ${v.name} (${v.display_id}, ${v.capacity} seats) was added to the fleet for ${r.requester}.`
-          : `${r.vehicle_type}, ${r.capacity} seats — ${r.requester}`;
+          ? `${v.plate_number} — ${v.name} (${v.display_id}, ${v.capacity} seats) was added to the fleet for ${personLabel(r.requester_name, r.requester)}.`
+          : `${r.vehicle_type}, ${r.capacity} seats — ${personLabel(r.requester_name, r.requester)}`;
         showAlert(result, "ok", `${r.display_id} ${action === "approve" ? "approved" : "rejected"}.`, [detail]);
       } else if (status === 400 && form && form.showErrors && body) {
         // Field errors (e.g. plate already registered) stay on the form.

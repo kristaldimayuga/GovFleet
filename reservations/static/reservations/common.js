@@ -96,8 +96,19 @@
     return fallback;
   }
 
-  window.GovFleet = {
-    api, formatRange, el, statusPill, showAlert, errorText, bodyMessage,
+  // Who made a request, for staff pages: the name if set, else the email.
+  function personLabel(name, email) {
+    return name || email;
+  }
+
+  // Name with the email underneath (or just the email if there's no name).
+  function personBlock(name, email) {
+    return name ? [name, el("span", { className: "person-email" }, email)] : [email];
+  }
+
+  // Merge, so helpers added by other files (e.g. pdf.js) survive load order.
+  window.GovFleet = Object.assign(window.GovFleet || {}, {
+    api, formatRange, el, statusPill, showAlert, errorText, bodyMessage, personLabel, personBlock,
     UserFacingError, NotAuthenticatedError,
-  };
+  });
 })();

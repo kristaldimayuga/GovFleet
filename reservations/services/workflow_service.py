@@ -33,12 +33,26 @@ from .reservation_service import OVERLAP_CONSTRAINT, VehicleReservationService, 
 Status = Reservation.Status
 MAX_REASON_LENGTH = 500
 CANCELLABLE_STATUSES = (Status.PENDING, Status.APPROVED)
-REVIEW_FILTERS = ("PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL")
+REVIEW_FILTERS = ("PENDING", "APPROVED", "ONGOING", "COMPLETED", "REJECTED", "CANCELLED", "EXPIRED", "ALL")
 LIST_LIMIT = 200
 
 
 class ReservationWorkflowService:
     # --- Commands -----------------------------------------------------------
+
+    @classmethod
+    def create_confirmed(cls, *, booker, vehicle_id, start_time, end_time, purpose):
+        """An Admin or Scheduler books a vehicle directly: create the
+        reservation and approve it in one transaction, so it is either a
+        confirmed (approved) trip or nothing at all. The same rules apply as
+        for any request plus approval (time range, vehicle free, no clash).
+        Who may call this is enforced by the HTTP layer.
+        """
+        with transaction.atomic():
+            reservation = VehicleReservationService.create_reservation(
+                requester=booker, vehicle_id=vehicle_id, start_time=start_time, end_time=end_time, purpose=purpose
+            )
+            return cls.approve(reservation_id=reservation.pk, reviewer=booker)
 
     @classmethod
     def approve(cls, *, reservation_id, reviewer):

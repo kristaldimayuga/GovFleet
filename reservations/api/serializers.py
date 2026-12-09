@@ -4,7 +4,10 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.services.names import full_name, person_label
+
 from ..models import Notification, Reservation, Vehicle, VehicleRequest
+from ..services.report_service import format_datetime, format_duration
 
 
 class VehicleSerializer(serializers.ModelSerializer):
@@ -50,9 +53,11 @@ class MyReservationSerializer(ReservationSerializer):
 
 
 class ReviewSerializer(ReservationSerializer):
-    """A request as Admins/Schedulers see it on the Requests page."""
+    """A request as Admins/Schedulers see it on the Requests page: who asked
+    (name and email) and who reviewed it. Staff only."""
 
     requester = serializers.SerializerMethodField()
+    requester_name = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
     has_approved_conflict = serializers.BooleanField(read_only=True)
     competing_pending = serializers.IntegerField(read_only=True)
@@ -62,6 +67,7 @@ class ReviewSerializer(ReservationSerializer):
     class Meta(ReservationSerializer.Meta):
         fields = ReservationSerializer.Meta.fields + [
             "requester",
+            "requester_name",
             "reviewed_by",
             "reviewed_at",
             "rejection_reason",
@@ -75,8 +81,11 @@ class ReviewSerializer(ReservationSerializer):
     def get_requester(self, obj):
         return obj.requester.email or obj.requester.get_username()
 
+    def get_requester_name(self, obj):
+        return full_name(obj.requester)
+
     def get_reviewed_by(self, obj):
-        return obj.reviewed_by.email if obj.reviewed_by else None
+        return person_label(obj.reviewed_by) or None
 
     def get_has_started(self, obj):
         return obj.start_time <= timezone.now()
@@ -95,6 +104,17 @@ class ReviewQuerySerializer(serializers.Serializer):
     )
 
 
+class ReservationReviewQuerySerializer(serializers.Serializer):
+    """Requests page filter. Reservations also have the time-driven statuses
+    (ongoing, completed, expired); vehicle requests don't."""
+
+    status = serializers.ChoiceField(
+        choices=["PENDING", "APPROVED", "ONGOING", "COMPLETED", "REJECTED", "CANCELLED", "EXPIRED", "ALL"],
+        required=False,
+        default="PENDING",
+    )
+
+
 class ConflictSerializer(serializers.ModelSerializer):
     """Conflict info safe to show any user: no requester or purpose."""
 
@@ -107,13 +127,17 @@ class StaffConflictSerializer(serializers.ModelSerializer):
     """Conflict info for Admins/Schedulers: which request holds the slot."""
 
     requester = serializers.SerializerMethodField()
+    requester_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
-        fields = ["id", "display_id", "requester", "start_time", "end_time", "status"]
+        fields = ["id", "display_id", "requester", "requester_name", "start_time", "end_time", "status"]
 
     def get_requester(self, obj):
         return obj.requester.email or obj.requester.get_username()
+
+    def get_requester_name(self, obj):
+        return full_name(obj.requester)
 
 
 class CalendarQuerySerializer(serializers.Serializer):
@@ -175,19 +199,23 @@ class VehicleRequestReviewSerializer(VehicleRequestSerializer):
     """A vehicle request as Admins see it on the Vehicle requests page."""
 
     requester = serializers.SerializerMethodField()
+    requester_name = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
     can_review = serializers.SerializerMethodField()
 
     class Meta(VehicleRequestSerializer.Meta):
         fields = [f for f in VehicleRequestSerializer.Meta.fields if f != "can_cancel"] + [
-            "requester", "reviewed_by", "can_review",
+            "requester", "requester_name", "reviewed_by", "can_review",
         ]
 
     def get_requester(self, obj):
         return obj.requester.email or obj.requester.get_username()
 
+    def get_requester_name(self, obj):
+        return full_name(obj.requester)
+
     def get_reviewed_by(self, obj):
-        return obj.reviewed_by.email if obj.reviewed_by else None
+        return person_label(obj.reviewed_by) or None
 
     def get_can_review(self, obj):
         return obj.status == VehicleRequest.Status.PENDING
@@ -218,7 +246,8 @@ def to_calendar_event(reservation, viewer, *, show_details):
     if is_own:
         who = "My reservation"
     else:
-        who = reservation.requester.email or reservation.requester.get_username()
+        # Only staff ever receive other people's reservations (the caller filters).
+        who = person_label(reservation.requester)
     title = f"{reservation.vehicle.plate_number} — {who}"
     if reservation.status == Reservation.Status.PENDING:
         title += " (pending)"
@@ -242,6 +271,7 @@ def to_calendar_event(reservation, viewer, *, show_details):
         event["extendedProps"]["purpose"] = reservation.purpose
     if show_details:
         event["extendedProps"]["requester"] = reservation.requester.email
+        event["extendedProps"]["requesterName"] = full_name(reservation.requester)
     return event
 
 
@@ -252,15 +282,32 @@ _NOTIFICATION_DECISIONS = {
     Notification.Kind.RESERVATION_REJECTED: "REJECTED",
     Notification.Kind.VEHICLE_REQUEST_APPROVED: "APPROVED",
     Notification.Kind.VEHICLE_REQUEST_REJECTED: "REJECTED",
+    Notification.Kind.RESERVATION_EXPIRED: "EXPIRED",
+    Notification.Kind.TRIP_REMINDER_24H: "REMINDER",
+    Notification.Kind.TRIP_REMINDER_6H: "REMINDER",
+    Notification.Kind.TRIP_REMINDER_1H: "REMINDER",
 }
+
+
+def _time_until(start, sent_at):
+    """'about 6 hours' / '45 minutes': how far off the trip was when the
+    reminder was sent (a trip approved late gets its reminder late)."""
+    minutes = max(0, round((start - sent_at).total_seconds() / 60))
+    if minutes >= 90:
+        hours = round(minutes / 60)
+        return f"about {hours} hours"
+    if minutes >= 55:
+        return "about 1 hour"
+    return f"{minutes} minute{'' if minutes == 1 else 's'}"
 
 
 class NotificationSerializer(serializers.ModelSerializer):
     """One bell-menu entry, shown only to its recipient.
 
-    `decision` is what happened when the notification was sent (APPROVED or
-    REJECTED); `subject` describes the request it is about, with its current
-    status. The reviewer's identity is not included, as on My requests.
+    `decision` is what the notification reports: APPROVED, REJECTED,
+    EXPIRED, or REMINDER (a trip is coming up). `subject` describes the
+    request it is about, with its current status. The reviewer's identity is
+    not included, as on My requests.
     """
 
     decision = serializers.SerializerMethodField()
@@ -277,7 +324,13 @@ class NotificationSerializer(serializers.ModelSerializer):
         return _NOTIFICATION_DECISIONS[obj.kind]
 
     def get_title(self, obj):
-        verb = "approved" if self.get_decision(obj) == "APPROVED" else "rejected"
+        decision = self.get_decision(obj)
+        if decision == "REMINDER":
+            r = obj.reservation
+            return f"Reminder: your trip {r.display_id} starts in {_time_until(r.start_time, obj.created_at)}"
+        if decision == "EXPIRED":
+            return f"Your request {obj.reservation.display_id} expired before anyone reviewed it"
+        verb = "approved" if decision == "APPROVED" else "rejected"
         if obj.reservation_id:
             return f"Your request {obj.reservation.display_id} was {verb}"
         return f"Your vehicle request {obj.vehicle_request.display_id} was {verb}"
@@ -317,3 +370,62 @@ class MarkNotificationsReadSerializer(serializers.Serializer):
     ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1), required=False, allow_null=True, max_length=100
     )
+
+
+# --- Reports (Phase 5) ----------------------------------------------------------------
+
+class TripTicketSerializer(serializers.ModelSerializer):
+    """Everything printed on a trip ticket. Times come pre-formatted in the
+    agency's time zone. `approved_by` is only filled in for Admins/
+    Schedulers (context["show_reviewer"]): requesters never see who
+    reviewed their request."""
+
+    vehicle = VehicleSerializer(read_only=True)
+    requester = serializers.SerializerMethodField()
+    start_display = serializers.SerializerMethodField()
+    end_display = serializers.SerializerMethodField()
+    duration_display = serializers.SerializerMethodField()
+    approved_at_display = serializers.SerializerMethodField()
+    approved_by = serializers.SerializerMethodField()
+    generated_at_display = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Reservation
+        fields = [
+            "id", "display_id", "status", "vehicle", "requester", "purpose", "start_time", "end_time",
+            "start_display", "end_display", "duration_display", "approved_at_display", "approved_by",
+            "generated_at_display",
+        ]
+
+    def get_requester(self, obj):
+        return {"name": full_name(obj.requester), "email": obj.requester.email}
+
+    def get_start_display(self, obj):
+
+        return format_datetime(obj.start_time)
+
+    def get_end_display(self, obj):
+
+        return format_datetime(obj.end_time)
+
+    def get_duration_display(self, obj):
+
+        return format_duration(obj.end_time - obj.start_time)
+
+    def get_approved_at_display(self, obj):
+
+        return format_datetime(obj.reviewed_at) if obj.reviewed_at else ""
+
+    def get_approved_by(self, obj):
+        if not self.context.get("show_reviewer"):
+            return None
+        return person_label(obj.reviewed_by) or None
+
+    def get_generated_at_display(self, obj):
+
+        return format_datetime(timezone.now())
+
+
+class UtilizationQuerySerializer(serializers.Serializer):
+    start = serializers.DateField()
+    end = serializers.DateField()

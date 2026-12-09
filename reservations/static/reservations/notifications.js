@@ -1,5 +1,6 @@
 /* GovFleet: the bell menu. Shows the signed-in user's notifications
- * (requests approved or rejected) and the unread count, on every page.
+ * (requests approved, rejected or expired, and trip reminders) and the
+ * unread count, on every page.
  *
  * Self-contained so it works on pages that don't load common.js. Talks to
  * Django only through the JSON API. Server text is always inserted with
@@ -78,6 +79,14 @@
       : `${s.toLocaleString(undefined, opts)} – ${e.toLocaleString(undefined, opts)}`;
   }
 
+  // What each kind of notification looks like in the menu.
+  const PILLS = {
+    APPROVED: { label: "Approved", className: "status-approved" },
+    REJECTED: { label: "Rejected", className: "status-rejected" },
+    EXPIRED: { label: "Expired", className: "status-expired" },
+    REMINDER: { label: "Reminder", className: "status-reminder" },
+  };
+
   function details(n) {
     const s = n.subject;
     const lines = [];
@@ -91,18 +100,22 @@
       }
     }
     // The request may have changed since, e.g. approved and later cancelled.
-    if (s.status !== n.decision) lines.push(`Now: ${s.status.toLowerCase()}`);
+    // A reminder is about an approved trip; mention it only if that changed.
+    const expected = n.decision === "REMINDER" ? "APPROVED" : n.decision;
+    if (s.status !== expected && !(n.decision === "REMINDER" && s.status === "ONGOING")) {
+      lines.push(`Now: ${s.status.toLowerCase()}`);
+    }
     return lines;
   }
 
   function render(items) {
     list.replaceChildren();
     statusLine.hidden = items.length > 0;
-    statusLine.textContent = "No notifications yet. You'll see here when your requests are approved or rejected.";
+    statusLine.textContent = "No notifications yet. You'll see here when your requests are decided, and reminders before your trips.";
     items.forEach((n) => {
-      const decision = n.decision.toLowerCase();
+      const pill = PILLS[n.decision] || { label: n.decision, className: "" };
       const body = el("a", "notification-link",
-        el("span", `status-pill status-${decision}`, decision === "approved" ? "Approved" : "Rejected"),
+        el("span", `status-pill ${pill.className}`, pill.label),
         el("span", "notification-title", n.title),
         ...details(n).map((line) => el("span", "notification-detail", line)),
         n.decision === "REJECTED" && n.subject.rejection_reason

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}My account · GovFleet{% endblock %}
+
+{% block content %}
+<section class="card request-form">
+  <div class="page-head">
+    <h1>My account</h1>
+  </div>
+  {% for message in messages %}<p class="alert ok" role="status">{{ message }}</p>{% endfor %}
+
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="form-row form-row-even">
+      <div>
+        <label for="first_name">First name</label>
+        <input id="first_name" name="first_name" type="text" maxlength="50" autocomplete="given-name" required
+               value="{{ values.first_name }}"{% if errors.first_name %} aria-invalid="true" aria-describedby="first_name-error"{% endif %}>
+        {% if errors.first_name %}<p class="field-error" id="first_name-error">{{ errors.first_name }}</p>{% endif %}
+      </div>
+      <div>
+        <label for="last_name">Last name</label>
+        <input id="last_name" name="last_name" type="text" maxlength="50" autocomplete="family-name" required
+               value="{{ values.last_name }}"{% if errors.last_name %} aria-invalid="true" aria-describedby="last_name-error"{% endif %}>
+        {% if errors.last_name %}<p class="field-error" id="last_name-error">{{ errors.last_name }}</p>{% endif %}
+      </div>
+    </div>
+    <p class="format-hint">Admins and Schedulers see this name on your requests.</p>
+    <div class="actions">
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+
+  <dl class="confirm-summary account-details">
+    <dt>Email</dt><dd>{{ user.email }}</dd>
+    <dt>Role</dt><dd>{{ user.profile.get_role_display }}</dd>
+  </dl>
+</section>
+{% endblock %}

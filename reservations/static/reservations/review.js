@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { api, formatRange, el, statusPill, showAlert, errorText, bodyMessage, NotAuthenticatedError } = window.GovFleet;
+  const { api, formatRange, el, statusPill, showAlert, errorText, bodyMessage, NotAuthenticatedError, personLabel, personBlock, UserFacingError } = window.GovFleet;
 
   const root = document.getElementById("review");
   const rows = document.getElementById("rows");
@@ -15,8 +15,12 @@
     APPROVED: "No approved requests yet.",
     REJECTED: "No rejected requests.",
     CANCELLED: "No cancelled requests.",
+    ONGOING: "No trips in progress.",
+    COMPLETED: "No completed trips yet.",
+    EXPIRED: "No expired requests.",
     ALL: "No requests yet.",
   };
+  const TICKET_STATUSES = ["APPROVED", "ONGOING", "COMPLETED"];
 
   // A link from the calendar (…/review/#RES-007) highlights that request.
   let highlight = decodeURIComponent(window.location.hash.slice(1));
@@ -62,8 +66,26 @@
     reason.focus();
   }
 
+  async function downloadTicket(r, button) {
+    button.disabled = true;
+    try {
+      const { status, body } = await api(root.dataset.ticketUrlTemplate.replace("/0/", `/${encodeURIComponent(r.id)}/`));
+      if (status !== 200) throw new UserFacingError(bodyMessage(body, "Could not create the trip ticket."));
+      window.GovFleet.pdf.tripTicket(body);
+    } catch (err) {
+      if (!(err instanceof NotAuthenticatedError)) showAlert(result, "error", errorText(err));
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function actionsFor(r) {
     const cell = el("td");
+    if (TICKET_STATUSES.includes(r.status)) {
+      const ticket = el("button", { type: "button" }, "Trip ticket");
+      ticket.addEventListener("click", () => downloadTicket(r, ticket));
+      cell.append(el("div", { className: "row-actions" }, ticket));
+    }
     if (!r.can_review) return cell;
     const buttons = el("div", { className: "row-actions" });
     if (!r.has_started && !r.has_approved_conflict) {
@@ -85,7 +107,7 @@
     items.forEach((r) => {
       const row = el("tr", { id: r.display_id },
         el("td", { className: "mono" }, r.display_id),
-        el("td", {}, r.requester),
+        el("td", {}, ...personBlock(r.requester_name, r.requester)),
         el("td", {}, `${r.vehicle.plate_number} — ${r.vehicle.name}`, el("div", { className: "note muted mono" }, r.vehicle.display_id)),
         el("td", {}, formatRange(r.start_time, r.end_time)),
         el("td", {}, r.purpose),
@@ -124,10 +146,10 @@
       const { status, body } = await api(urlFor(template, r.id), { method: "POST", body: JSON.stringify(payload) });
       if (status === 200) {
         const verb = action === "approve" ? "approved" : "rejected";
-        showAlert(result, "ok", `${r.display_id} ${verb}.`, [`${r.requester} — ${r.vehicle.plate_number}, ${formatRange(r.start_time, r.end_time)}`]);
+        showAlert(result, "ok", `${r.display_id} ${verb}.`, [`${personLabel(r.requester_name, r.requester)} — ${r.vehicle.plate_number}, ${formatRange(r.start_time, r.end_time)}`]);
       } else if (status === 409 && body && Array.isArray(body.conflicts) && body.conflicts.length) {
         showAlert(result, "error", body.detail, body.conflicts.map(
-          (c) => `${c.display_id} by ${c.requester}: ${formatRange(c.start_time, c.end_time)} (${c.status.toLowerCase()})`
+          (c) => `${c.display_id} by ${personLabel(c.requester_name, c.requester)}: ${formatRange(c.start_time, c.end_time)} (${c.status.toLowerCase()})`
         ));
       } else {
         showAlert(result, "error", bodyMessage(body, `Could not ${action} ${r.display_id}.`));

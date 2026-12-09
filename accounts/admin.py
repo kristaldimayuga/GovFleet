@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group
 from .models import ApprovedAdmin, Profile
 from .services.account_service import AccountService
 from .services.exceptions import AccountError
+from .services.names import full_name
 
 User = get_user_model()
 
@@ -32,16 +33,23 @@ if admin.site.is_registered(Group):
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     inlines = [ProfileInline]
-    list_display = ("email", "role", "agency", "is_active", "last_login")
+    list_display = ("email", "full_name", "role", "agency", "is_active", "last_login")
     list_filter = ("profile__role", "profile__agency", "is_active")
-    search_fields = ("email", "profile__display_name")
+    search_fields = ("email", "first_name", "last_name", "profile__display_name")
     ordering = ("email",)
     # Passwords live in Firebase; hide Django's password and permission fields.
-    fieldsets = ((None, {"fields": ("email", "is_active", "last_login", "date_joined")}),)
+    fieldsets = (
+        (None, {"fields": ("email", "is_active", "last_login", "date_joined")}),
+        ("Name (shown to Admins and Schedulers on requests)", {"fields": ("first_name", "last_name")}),
+    )
     # "Active" changes only through the actions below, which keep GovFleet and
     # Firebase in step (editing the flag alone would leave Firebase enabled).
     readonly_fields = ("email", "is_active", "last_login", "date_joined")
     actions = ["disable_accounts", "enable_accounts"]
+
+    @admin.display(description="Name", ordering="last_name")
+    def full_name(self, obj):
+        return full_name(obj) or "—"
 
     @admin.action(description="Disable selected accounts (GovFleet and Firebase)")
     def disable_accounts(self, request, queryset):

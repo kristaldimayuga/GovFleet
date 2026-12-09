@@ -29,6 +29,12 @@ urlpatterns = [
         views.CancelReservationView.as_view(),
         name="reservation-cancel",
     ),
+    path(
+        "reservations/<int:reservation_id>/ticket/",
+        views.TripTicketView.as_view(),
+        name="reservation-ticket",
+    ),
+    path("reports/utilization/", views.UtilizationReportView.as_view(), name="utilization-report"),
     path("vehicle-requests/", views.VehicleRequestCreateView.as_view(), name="vehicle-request-create"),
     path("vehicle-requests/mine/", views.MyVehicleRequestsView.as_view(), name="my-vehicle-requests"),
     path(

@@ -18,14 +18,11 @@
      data-max-advance-seconds="{{ max_advance_seconds }}">
 
   <aside class="card">
-    <h1>Vehicle Reservation Request</h1>
-    <p class="hint">Click a date to see how many vehicles are free, then drag across the calendar to pick a time slot, or enter it below.</p>
+    <h1>{% if sees_all %}Vehicle Reservation{% else %}Vehicle Reservation Request{% endif %}</h1>
 
     <section id="day-availability" class="day-availability" aria-live="polite" hidden>
       <h2 id="day-availability-title"></h2>
       <p id="day-availability-count" class="count"></p>
-      <ul id="day-availability-list"></ul>
-      <p class="note muted">Only approved trips take a vehicle. Pending requests don't, so you can still request a vehicle someone else has asked for; a Scheduler approves one.</p>
     </section>
 
     <form id="reservation-form" novalidate>
@@ -49,9 +46,27 @@
 
       <div class="actions">
         <button type="button" id="check-availability">Check availability</button>
-        <button type="submit" class="primary">Submit request</button>
+        <button type="submit" class="primary">{% if sees_all %}Confirm Reservation{% else %}Submit request{% endif %}</button>
       </div>
     </form>
+{% if sees_all %}
+    {# Admins/Schedulers confirm bookings directly, so ask once more first. #}
+    <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-summary">
+      <form method="dialog">
+        <h2 id="confirm-title">Confirm this reservation?</h2>
+        <dl id="confirm-summary" class="confirm-summary">
+          <dt>Vehicle</dt><dd id="confirm-vehicle"></dd>
+          <dt>When</dt><dd id="confirm-when"></dd>
+          <dt>Purpose</dt><dd id="confirm-purpose"></dd>
+        </dl>
+        <p class="note muted">It will be approved right away.</p>
+        <div class="actions">
+          <button type="submit" value="cancel" autofocus>Cancel</button>
+          <button type="submit" value="confirm" class="primary">Confirm Reservation</button>
+        </div>
+      </form>
+    </dialog>
+{% endif %}
 
     <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
   </aside>

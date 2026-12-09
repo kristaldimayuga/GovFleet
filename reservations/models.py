@@ -50,6 +50,9 @@ class Reservation(models.Model):
         ONGOING = "ONGOING", "Ongoing"
         COMPLETED = "COMPLETED", "Completed"
         CANCELLED = "CANCELLED", "Cancelled"
+        # Still pending when its start time came: nobody approved or rejected
+        # it in time. Set by the background job (reservations/tasks.py).
+        EXPIRED = "EXPIRED", "Expired"
 
     # Statuses that occupy the vehicle's time slot. Pending requests do NOT:
     # several people may request the same vehicle and time, and a Scheduler
@@ -57,6 +60,8 @@ class Reservation(models.Model):
     BLOCKING_STATUSES = (Status.APPROVED, Status.ONGOING)
     # Statuses still "alive" (shown on the calendar).
     ACTIVE_STATUSES = (Status.PENDING, Status.APPROVED, Status.ONGOING)
+    # Shown on the calendar: live requests plus finished trips (history).
+    CALENDAR_STATUSES = ACTIVE_STATUSES + (Status.COMPLETED,)
 
     requester = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reservations"
@@ -181,12 +186,13 @@ class VehicleRequest(models.Model):
 
 
 class Notification(models.Model):
-    """An in-app message telling a requester that a decision was made on one
-    of their requests (approved or rejected). Shown in the bell menu.
+    """An in-app message for a requester, shown in the bell menu: a decision on
+    one of their requests (approved or rejected), a request that expired, or a
+    reminder before an approved trip.
 
-    Created by the workflow services in the same transaction as the decision,
-    so a decision and its notification are saved together or not at all.
-    Each notification is about exactly one reservation or vehicle request.
+    Created in the same transaction as the change it reports, so the change
+    and its notification are saved together or not at all. Each notification
+    is about exactly one reservation or vehicle request.
     """
 
     class Kind(models.TextChoices):
@@ -194,6 +200,17 @@ class Notification(models.Model):
         RESERVATION_REJECTED = "RESERVATION_REJECTED", "Reservation rejected"
         VEHICLE_REQUEST_APPROVED = "VEHICLE_REQUEST_APPROVED", "Vehicle request approved"
         VEHICLE_REQUEST_REJECTED = "VEHICLE_REQUEST_REJECTED", "Vehicle request rejected"
+        # Sent by the background jobs (reservations/tasks.py).
+        RESERVATION_EXPIRED = "RESERVATION_EXPIRED", "Reservation expired"
+        TRIP_REMINDER_24H = "TRIP_REMINDER_24H", "Trip reminder (24 hours)"
+        TRIP_REMINDER_6H = "TRIP_REMINDER_6H", "Trip reminder (6 hours)"
+        TRIP_REMINDER_1H = "TRIP_REMINDER_1H", "Trip reminder (1 hour)"
+
+    # At most one of each of these per reservation, enforced by the database,
+    # so a job that runs twice (retry, two workers) never sends a duplicate.
+    ONCE_PER_RESERVATION_KINDS = (
+        Kind.RESERVATION_EXPIRED, Kind.TRIP_REMINDER_24H, Kind.TRIP_REMINDER_6H, Kind.TRIP_REMINDER_1H,
+    )
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
@@ -224,6 +241,15 @@ class Notification(models.Model):
                     | Q(reservation__isnull=True, vehicle_request__isnull=False)
                 ),
                 name="notification_about_exactly_one_request",
+            ),
+            models.UniqueConstraint(
+                fields=["reservation", "kind"],
+                condition=Q(
+                    kind__in=[
+                        "RESERVATION_EXPIRED", "TRIP_REMINDER_24H", "TRIP_REMINDER_6H", "TRIP_REMINDER_1H",
+                    ]
+                ),
+                name="notification_once_per_reservation",
             ),
         ]
 
