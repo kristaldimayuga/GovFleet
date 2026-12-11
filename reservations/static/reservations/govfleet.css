@@ -89,7 +89,7 @@ h1, h2, h3 { color: var(--text); font-weight: 500; letter-spacing: -0.01em; }
 }
 .site-header-inner {
   display: flex; align-items: center; gap: 1.5rem;
-  max-width: 1440px; min-height: var(--header-h); margin: 0 auto; padding: 0.5rem 2rem;
+  max-width: 1920px; min-height: var(--header-h); margin: 0 auto; padding: 0.5rem 2rem;
 }
 
 /* Blue, red and yellow band under the bar (flag colours). */
@@ -518,6 +518,16 @@ table.list tr.muted td { color: var(--muted); }
   .nav { order: 3; flex: 1 1 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.15rem; }
   .form-panel { top: calc(var(--header-h) + 52px + 1rem); }
 }
+/* Admins and Schedulers have up to six links: they need about 1950px for one
+   row, so below that the links get their own row instead of running into the
+   account area. */
+@media (max-width: 1980px) {
+  .nav-wide .site-header-inner { flex-wrap: wrap; row-gap: 0.25rem; padding-bottom: 0.4rem; }
+  .nav-wide .nav { order: 3; flex: 1 1 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.15rem; }
+  .nav-wide .form-panel { top: calc(var(--header-h) + 52px + 1rem); }
+}
+/* Long admin email addresses are shortened with "…" (full address on hover). */
+.user-name { max-width: 200px; }
 @media (max-width: 900px) {
   .site-header { position: static; }
   .site-header-inner { padding: 0.5rem 1rem 0.4rem; gap: 0.75rem; }
@@ -549,3 +559,84 @@ body.auth-page { background: var(--surface); }
 .auth-hero::after { right: -22%; bottom: -14%; width: 72%; height: 40%; }
 .auth-hero-foot { position: relative; max-width: 55%; }
 .auth-hero::after { right: -30%; width: 66%; height: 38%; }
+
+/* ==========================================================================
+   Personality: motifs taken from the GovFleet logo
+   (the winding road, its yellow lane markings and the red car).
+   ========================================================================== */
+
+/* Logo on a white tile so the blue shield reads on the blue bar. */
+.brand-mark { background: #fff; border-color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); }
+.brand-mark img { display: block; width: 36px; height: 36px; }
+
+/* Page titles are underlined like a road: a red block, then lane dashes. */
+.page-head h1::after, .page-hero h1::after, .auth-panel h1::after {
+  width: 76px; border-radius: 0;
+  background: linear-gradient(90deg,
+    var(--red) 0 22px, transparent 22px 28px,
+    var(--accent) 28px 40px, transparent 40px 46px,
+    var(--accent) 46px 58px, transparent 58px 64px,
+    var(--accent) 64px 76px);
+}
+
+/* Shared road drawing (calendar banner and sign-in page). */
+.road { fill: none; stroke: rgba(0, 10, 50, 0.28); stroke-width: 30; stroke-linecap: round; }
+.road-lane { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 14 12; stroke-linecap: round; }
+.road-car { fill: var(--red); }
+.road-car circle { fill: var(--accent-text); stroke: #fff; stroke-width: 2; }
+
+/* Calendar: greeting banner with the road running off to the right. */
+.hero-banner {
+  position: relative; overflow: hidden; isolation: isolate;
+  align-items: center; min-height: 150px; padding: 1.5rem 1.75rem;
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, var(--header-top) 0%, var(--primary) 55%, var(--header-bottom) 100%);
+  color: #fff; box-shadow: var(--shadow);
+}
+.hero-banner .hero-copy { position: relative; z-index: 1; max-width: 60%; }
+.hero-banner h1 { color: #fff; }
+.hero-banner .page-sub { color: rgba(255, 255, 255, 0.9); }
+.greeting { margin: 0 0 0.35rem; color: var(--accent); font-size: 1.05rem; font-weight: 600; }
+.hero-road { position: absolute; right: 0; bottom: 0; z-index: 0; width: min(46%, 440px); height: 100%; }
+@media (max-width: 700px) {
+  .hero-banner .hero-copy { max-width: none; }
+  .hero-road { width: 75%; opacity: 0.35; }
+}
+
+/* Sign-in: the road replaces the plain yellow block. */
+.auth-hero::after { display: none; }
+.auth-road { position: absolute; right: 0; bottom: 0; z-index: -1; width: 100%; height: 60%; }
+.auth-road .road { stroke-width: 56; }
+.auth-road .road-lane { stroke-width: 5; stroke-dasharray: 26 20; }
+@media (max-width: 860px) { .auth-road { height: 80%; opacity: 0.45; } }
+
+/* Status labels carry a "traffic light" dot. */
+.status-pill::before {
+  content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.4em;
+  border-radius: 50%; background: currentColor; vertical-align: 0.08em;
+}
+.status-pill.status-approved::before { background: var(--approved); }
+.status-pill.status-pending::before { background: var(--pending); }
+.status-pill.status-ongoing::before { background: var(--ongoing); }
+.status-pill.status-rejected::before { background: var(--rejected); }
+.status-pill.status-expired::before { background: var(--expired); }
+
+/* Footer with a lane-marking edge; keeps itself at the bottom of short pages. */
+body.has-shell { display: flex; flex-direction: column; min-height: 100vh; }
+body.has-shell > main { flex: 1 0 auto; }
+.site-footer {
+  position: relative; margin-top: 2rem; padding: 1.4rem 2rem 1.25rem;
+  background: var(--header-bottom); color: rgba(255, 255, 255, 0.85);
+  font-size: 0.85rem; text-align: center;
+}
+.site-footer::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 28px, transparent 28px 44px);
+}
+.site-footer p { margin: 0.15rem 0; }
+.site-footer strong { color: #fff; }
+.site-footer-meta { opacity: 0.75; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
