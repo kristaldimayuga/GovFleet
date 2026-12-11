@@ -4,17 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}GovFleet{% endblock %}</title>
+  <link rel="icon" type="image/png" sizes="48x48" href="{% static 'reservations/img/favicon-48.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'reservations/img/apple-touch-icon.png' %}">
   <link rel="stylesheet" href="{% static 'reservations/govfleet.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body data-login-url="{% url 'login' %}" class="{% if user.is_authenticated %}has-shell{% endif %} {% block body_class %}{% endblock %}">
+<body data-login-url="{% url 'login' %}" class="{% if user.is_authenticated %}has-shell{% endif %}{% if can_review %} nav-wide{% endif %} {% block body_class %}{% endblock %}">
 {% with page=request.resolver_match.url_name %}
 {% if user.is_authenticated %}
 <header class="site-header">
   <div class="site-header-inner">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/><circle cx="7.5" cy="15" r=".5"/><circle cx="16.5" cy="15" r=".5"/></svg>
+        <img src="{% static 'reservations/img/govfleet-logo-96.png' %}" width="36" height="36" alt="">
       </span>
       <span class="brand-text"><strong>GovFleet</strong><small>Vehicle Management</small></span>
     </a>
@@ -68,7 +70,7 @@
           <span class="avatar" aria-hidden="true">{% if user.first_name or user.last_name %}{{ user.first_name|slice:":1"|upper }}{{ user.last_name|slice:":1"|upper }}{% else %}{{ user.email|default:user.get_username|slice:":1"|upper }}{% endif %}</span>
           <div class="user-meta">
             {% if user.is_staff %}
-              <span class="user-name">{{ user.email|default:user.get_username }}</span>
+              <span class="user-name" title="{{ user.email|default:user.get_username }}">{{ user.email|default:user.get_username }}</span>
             {% else %}
               <a class="account-link user-name" href="{% url 'account' %}" title="My account"{% if page == 'account' %} aria-current="page"{% endif %}>{% if user.first_name or user.last_name %}{{ user.get_full_name }}{% else %}{{ user.email|default:user.get_username }}{% endif %}</a>
             {% endif %}
@@ -102,7 +104,7 @@
   <header class="topbar public-topbar">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14M6 17v2M18 17v2M4 13l1.6-4.8A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.2L20 13"/><rect x="3" y="13" width="18" height="4" rx="1"/></svg>
+        <img src="{% static 'reservations/img/govfleet-logo-96.png' %}" width="36" height="36" alt="">
       </span>
       <span class="brand-text"><strong>GovFleet</strong><small>Vehicle Management</small></span>
     </a>
@@ -113,6 +115,12 @@
 {% endif %}
       {% block content %}{% endblock %}
     </main>
+{% if user.is_authenticated %}
+<footer class="site-footer">
+  <p><strong>GovFleet</strong> keeps government vehicles booked, approved and on the road.</p>
+  <p class="site-footer-meta">Republic of the Philippines</p>
+</footer>
+{% endif %}
 {% endwith %}
   {% if user.is_authenticated %}<script src="{% static 'reservations/notifications.js' %}"></script>{% endif %}
   {% block scripts %}{% endblock %}

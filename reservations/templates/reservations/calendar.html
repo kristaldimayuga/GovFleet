@@ -3,11 +3,25 @@
 {% block title %}Reserve a Vehicle · GovFleet{% endblock %}
 
 {% block content %}
-<div class="page-head page-hero">
-  <div>
+{% now "G" as hour_now %}
+<div class="page-head page-hero hero-banner">
+  <div class="hero-copy">
+    {% with h=hour_now|add:0 %}
+    <p class="greeting">{% if h < 12 %}Magandang umaga{% elif h < 18 %}Magandang hapon{% else %}Magandang gabi{% endif %}{% if user.first_name %}, {{ user.first_name }}{% endif %}!</p>
+    {% endwith %}
     <h1>{% if sees_all %}Vehicle Reservation{% else %}Vehicle Reservation Request{% endif %}</h1>
     <p class="page-sub">{% if sees_all %}Showing everyone's reservations.{% else %}Showing your reservations and the number of free vehicles per day.{% endif %}</p>
   </div>
+  {# Decorative: the winding road and red car from the logo. #}
+  <svg class="hero-road" viewBox="0 0 360 150" aria-hidden="true" focusable="false">
+    <path class="road" d="M-10 165 C 70 120, 120 40, 210 52 S 330 70, 380 18"/>
+    <path class="road-lane" d="M-10 165 C 70 120, 120 40, 210 52 S 330 70, 380 18"/>
+    <g class="road-car" transform="translate(262 44) rotate(-12)">
+      <path d="M-22 4 L-20 -5 Q-18 -9 -13 -10 L-6 -16 Q-3 -18 2 -18 L10 -18 Q14 -18 16 -14 L20 -8 Q24 -7 24 -3 L24 4 Z"/>
+      <circle cx="-12" cy="5" r="5"/>
+      <circle cx="13" cy="5" r="5"/>
+    </g>
+  </svg>
 </div>
 <div class="layout"
      id="app"
